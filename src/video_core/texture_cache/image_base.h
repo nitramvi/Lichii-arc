@@ -65,6 +65,9 @@ enum class ImageFlagBits : u32 {
     NonContiguous = 1 << 24,
     GuestReplacedContents = 1 << 25,
     CompactLayers = 1 << 26,
+    /// A render target its lookup created (Switch 2 titles); deleted early once it goes unused
+    /// while the cache is over its minimum size (TextureCache::EvictDeadRenderTargets).
+    TransientTarget = 1 << 27,
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
 
