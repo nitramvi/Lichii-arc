@@ -4405,7 +4405,38 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
                                           ? StutterTrace::Lookup::GraphicsRecorded
                                           : StutterTrace::Lookup::GraphicsNew);
         }
+        // lichii-arc: LICHII_NEW_PIPELINE_BUDGET=1 (port of conongnang/Lichii b6f3f01292).
+        static const bool new_pipeline_budget = [] {
+            const char* value = std::getenv("LICHII_NEW_PIPELINE_BUDGET");
+            return value != nullptr && value[0] == '1';
+        }();
+        if (!pipeline && new_pipeline_budget && use_asynchronous_shaders &&
+            new_pipeline_budget_us <= 0) {
+            // This frame's budget for translating new pipelines is spent: one whose draw may be
+            // skipped while it builds waits for the next frame. An area load made 179 in a few
+            // frames, 2-13 ms each of the GPU thread (Ocarina of Time: frames over 100 ms).
+            const bool native = maxwell3d->GetNativeMacroEngine().native_turing;
+            const NativePendingMode mode = native ? NativeMode() : NativePendingMode::Wait;
+            if ((!native || mode != NativePendingMode::Wait) &&
+                CanDiscardCurrentDraw(native, mode)) {
+                graphics_cache.erase(pair);
+                if ((++deferred_new_pipelines & 255) == 1) {
+                    LOG_INFO(Render_Vulkan,
+                             "Async shaders: {} new pipelines left for a later frame (the frame's "
+                             "translation budget was spent)",
+                             deferred_new_pipelines);
+                }
+                LogSkippedPipelineLookup(false);
+                return nullptr;
+            }
+        }
         if (!pipeline) {
+            const auto translate_begin = std::chrono::steady_clock::now();
+            SCOPE_EXIT {
+                new_pipeline_budget_us -= std::chrono::duration_cast<std::chrono::microseconds>(
+                                              std::chrono::steady_clock::now() - translate_begin)
+                                              .count();
+            };
             const auto keep = evicted_pointer_slots.Take(graphics_key.Hash());
             const bool evicted = evicted_hashes.erase(graphics_key.Hash()) != 0;
             if (auto kept = kept_stages.Take(graphics_key)) {
@@ -4476,6 +4507,8 @@ void PipelineCache::TickFrame() {
     if (device.IsExtGraphicsPipelineLibrarySupported()) {
         graphics_libraries.Report();
     }
+    // At least one new pipeline a frame, so each draw waits a few frames at most.
+    new_pipeline_budget_us = 8000;
     while (!evicted_pipelines.empty() && scheduler.IsFree(evicted_pipelines.front().first)) {
         evicted_pipelines.pop_front();
     }
@@ -4667,6 +4700,16 @@ bool PipelineCache::CurrentTargetIsRedrawn() {
     return last_target_redrawn;
 }
 
+/// lichii-arc: LICHII_WAIT_PRIORITIZE=1 raises a pipeline a draw or dispatch will wait for to
+/// NeedNow when the GPU thread decides it (port of conongnang/Lichii b6f3f01292).
+static bool WaitPrioritize() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("LICHII_WAIT_PRIORITIZE");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
+
 /// Returns `pipeline` when it is built or the current draw must wait for it, and nullptr when the
 /// draw may be skipped while it builds (asynchronous shaders; native draws only with
 /// EDEN_NX2_ASYNC_DISCARD=1; heavy pipelines with EDEN_NX2_HEAVY_SKIP). Each nullptr returned for
@@ -4798,10 +4841,19 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) {
                                return written;
                            });
     }
+    // lichii-arc: LICHII_COLD_SKIP=1 (port of conongnang/Lichii b6f3f01292) judges the draw with
+    // CanDiscardCurrentDraw: mesh draws by the same history rule, and a depth-only draw (a shadow
+    // map) as having history when its depth target was first written in an earlier frame.
+    static const bool cold_skip = [] {
+        const char* value = std::getenv("LICHII_COLD_SKIP");
+        return value != nullptr && value[0] == '1';
+    }();
     // Native draws are judged by the heuristic only when a mode other than Wait is chosen.
-    const bool can_discard = CanDiscardPendingDraw(
-        native, depth_tested, draw_state.draw_element_count, draw_state.draw_element_count,
-        native && mode != NativePendingMode::Wait);
+    const bool can_discard =
+        cold_skip ? CanDiscardCurrentDraw(native, mode)
+                  : CanDiscardPendingDraw(native, depth_tested, draw_state.draw_element_count,
+                                          draw_state.draw_element_count,
+                                          native && mode != NativePendingMode::Wait);
     bool discard = can_discard;
     if (native) {
         switch (DecideNativePending(mode, can_discard, native_wait_budget_us)) {
@@ -4859,6 +4911,21 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) {
         LogSkippedPipelineLookup(skip_mesh);
         return nullptr;
     }
+    if (WaitPrioritize()) {
+        // The worker waits for it when it records the draw: start it now, so the pipelines a
+        // frame's waiting draws need build in parallel instead of one after another on that thread
+        // (conongnang/Lichii b6f3f01292: five 110-160 ms waits in a row for one pass in Ocarina).
+        pipeline->Prioritize();
+        if (native && logged_waited_draws.insert(graphics_key.Hash()).second) {
+            const auto& regs = maxwell3d->regs;
+            LOG_INFO(Render_Vulkan,
+                     "Draw waits for graphics pipeline {:016x}: zeta={} depth_test={} mesh={} "
+                     "count={} rt0={}x{}",
+                     graphics_key.Hash(), regs.zeta_enable != 0, regs.depth_test_enable != 0,
+                     regs.IsMeshEnabled(), draw_state.draw_element_count, regs.rt[0].width,
+                     regs.rt[0].height);
+        }
+    }
     return pipeline;
 }
 
@@ -4901,6 +4968,58 @@ void PipelineCache::LogBoundedWaits() {
     window = std::chrono::steady_clock::now();
 }
 
+bool PipelineCache::CanDiscardCurrentDraw(bool native, NativePendingMode mode) const {
+    const auto& draw_state = maxwell3d->draw_manager.draw_state;
+    const auto& regs = maxwell3d->regs;
+    // A native draw counts as depth-tested only when every render target it writes color into
+    // was first written in an earlier frame, which the title redraws every frame: Mario Kart World
+    // bakes terrain once with depth-tested draws (b7980efd7), and a bound depth buffer alone
+    // doesn't test (Eglantine #874). Mesh draws follow the same rule, and a depth-only draw (a
+    // shadow map) counts when its depth target was first written in an earlier frame: in Ocarina
+    // of Time those waited 12.6 of the 16 s that draws waited for new pipelines in a cold-cache run
+    // (frames over 100 ms in play 26 -> 11).
+    const auto writes_color = [&regs](u32 rt_index) {
+        return rt_index < Maxwell::NumRenderTargets &&
+               regs.rt[rt_index].format != Tegra::RenderTargetFormat::NONE &&
+               regs.color_mask[regs.color_mask_common ? 0 : rt_index].raw != 0;
+    };
+    const u32 outputs =
+        std::min<u32>(regs.rt_control.count, static_cast<u32>(Maxwell::NumRenderTargets));
+    const auto map = [&regs](u32 i) { return regs.rt_control.Map(i); };
+    // lichii-arc: an unlent lookup asks GPURender's texture cache (as LICHII_DRAW_HISTORY_GUARD).
+    const auto ask = [](auto&& query) {
+        if (!VideoCommon::GpuSplit::LendsToRender()) {
+            return query();
+        }
+        auto& split = VideoCommon::GpuSplit::Get();
+        split.NoteLookupLend();
+        bool answer{};
+        split.LendRender([&] { answer = query(); });
+        return answer;
+    };
+    const auto history_ok = [&] {
+        if (ColorWritesHaveHistory(outputs, map, writes_color, [this, &ask](u32 rt_index) {
+                return ask([&] { return texture_cache.ColorTargetWrittenBeforeThisFrame(rt_index); });
+            })) {
+            return true;
+        }
+        for (u32 i = 0; i < outputs; ++i) {
+            if (writes_color(map(i))) {
+                return false;
+            }
+        }
+        return ask([&] { return texture_cache.DepthTargetWrittenBeforeThisFrame(); });
+    };
+    const bool depth_tested =
+        native ? mode != NativePendingMode::Wait && regs.zeta_enable != 0 &&
+                     regs.depth_test_enable != 0 && history_ok()
+               : regs.zeta_enable != 0;
+    // Native draws are judged by the heuristic only when a mode other than Wait is chosen.
+    return CanDiscardPendingDraw(native, depth_tested, draw_state.draw_element_count,
+                                 draw_state.draw_element_count,
+                                 native && mode != NativePendingMode::Wait);
+}
+
 bool PipelineCache::SkipUnbuiltDispatch(ComputePipeline& pipeline, bool outputs_hold_gpu_data) {
     // lichii-arc: upstream #2104 behind LICHII_COMPUTE_SKIP=1. Off: a native dispatch with an
     // unbuilt pipeline waits for it as before.
@@ -4922,6 +5041,9 @@ bool PipelineCache::SkipUnbuiltDispatch(ComputePipeline& pipeline, bool outputs_
     const NativePendingMode mode = NativeMode();
     switch (DecideNativePending(mode, outputs_hold_gpu_data, native_wait_budget_us)) {
     case NativeDrawAction::Wait:
+        if (WaitPrioritize()) {
+            pipeline.Prioritize();
+        }
         if (mode != NativePendingMode::Wait && pipeline.FirstWaitForBuild()) {
             LOG_INFO(Render_Vulkan,
                      "Compute pipeline {:016x} is still building: its dispatch waits, its outputs "

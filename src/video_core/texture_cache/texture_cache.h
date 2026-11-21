@@ -1554,8 +1554,19 @@ void TextureCache<P>::TickFrame() {
         if constexpr (requires { runtime.HasImageReaper(); }) {
             reaping = runtime.HasImageReaper() && !gpu_sentenced_images.empty();
         }
+        // lichii-arc: LICHII_DESTROY_SHARE=1 (port of conongnang/Lichii b6f3f01292) destroys an
+        // eighth of what waits each frame, at least 256 MiB, all of it while memory is short: a
+        // region trim deleted 643 images (3.4 GB) in one 895 ms frame (Ocarina, RX 9070 XT).
+        static const bool destroy_share = [] {
+            const char* value = std::getenv("LICHII_DESTROY_SHARE");
+            return value != nullptr && value[0] == '1';
+        }();
+        u64 frame_limit = ~u64{0};
+        if (destroy_share) {
+            frame_limit = (std::max)(gpu_sentenced_bytes / 8, u64{256} << 20);
+        }
         bool short_of_memory = false;
-        if (reaping) {
+        if (reaping || gpu_sentenced_bytes > frame_limit) {
             if constexpr (requires { runtime.FailedImages(); }) {
                 short_of_memory |= runtime.FailedImages() != seen_failed_images;
             }
@@ -1568,9 +1579,14 @@ void TextureCache<P>::TickFrame() {
                 short_of_memory |= *commit_room < HostCommitReserve;
             }
         }
-        while (!gpu_sentenced_images.empty() &&
+        if (short_of_memory) {
+            frame_limit = ~u64{0};
+        }
+        u64 freed = 0;
+        while (!gpu_sentenced_images.empty() && freed < frame_limit &&
                runtime.IsFree(gpu_sentenced_images.front().tick)) {
             GpuSentencedImage& sentenced = gpu_sentenced_images.front();
+            freed += sentenced.bytes;
             gpu_sentenced_bytes -= sentenced.bytes;
             if constexpr (requires { runtime.HasImageReaper(); }) {
                 if (reaping) {
@@ -2639,6 +2655,31 @@ bool TextureCache<P>::ColorTargetWrittenBeforeThisFrame(u32 index) noexcept {
         }
         image_id = FindImage(info, gpu_addr, RelaxedOptions{});
     }
+    if (!image_id) {
+        return false;
+    }
+    const ImageBase& image = slot_images[image_id];
+    return image.first_written_frame != 0 && image.first_written_frame < frame_tick + 1;
+}
+
+template <class P>
+bool TextureCache<P>::DepthTargetWrittenBeforeThisFrame() noexcept {
+    if (!maxwell3d) {
+        return false;
+    }
+    const auto& regs = maxwell3d->regs;
+    const GPUVAddr gpu_addr = regs.zeta.Address();
+    if (!regs.zeta_enable || gpu_addr == 0) {
+        return false;
+    }
+    const ImageInfo info(regs.zeta, regs.zeta_size, regs.anti_alias_samples_mode);
+    if (info.format == PixelFormat::Invalid || info.size.width == 0 || info.size.height == 0 ||
+        info.size.width > 65536 || info.size.height > 65536 || info.resources.layers <= 0 ||
+        info.resources.layers > 2048) {
+        return false;
+    }
+    std::scoped_lock lock{mutex};
+    const ImageId image_id = FindImage(info, gpu_addr, RelaxedOptions{});
     if (!image_id) {
         return false;
     }
