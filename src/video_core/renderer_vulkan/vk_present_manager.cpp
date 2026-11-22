@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <thread>
 
 #include "common/display_hdr.h"
@@ -23,6 +26,7 @@
 #include "video_core/renderer_vulkan/vk_present_manager.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_swapchain.h"
+#include "video_core/vulkan_common/vk_enum_string_helper.h"
 #include "video_core/vulkan_common/vulkan_device.h"
 #include "video_core/vulkan_common/vulkan_surface.h"
 #include "video_core/vulkan_common/vulkan_wrapper.h"
@@ -37,6 +41,17 @@ namespace {
 
 constexpr size_t MAX_FRAMES_IN_FLIGHT = 7;
 constexpr u32 MAX_PRESENT_ATTEMPTS = 3;
+
+// With the present thread and no frame generation: how long the renderer waits for a free render
+// frame before it drops a queued one (GetRenderFrame), 2 ms by default. EDEN_NX2_PRESENT_DROP=<ms>
+// sets it; 0 turns it and the extra render frames off.
+int PresentDropMs() {
+    static const int ms = [] {
+        const char* value = std::getenv("EDEN_NX2_PRESENT_DROP");
+        return value == nullptr ? 2 : (std::max)(0, std::atoi(value));
+    }();
+    return ms;
+}
 #ifdef HAS_LSFG
 static_assert(MAX_FRAMES_IN_FLIGHT <= LSFG_MAX_TARGETS);
 #endif
@@ -184,9 +199,16 @@ PresentManager::PresentManager(const vk::Instance& instance_,
             VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = device.GetGraphicsFamily(),
     });
-    auto cmdbuffers = cmdpool.Allocate(image_count);
+    // Two render frames beyond the swapchain's, so the renderer has a free one while the present
+    // thread holds every queued frame (pacing, or a display that stops taking frames).
+    // MaxExtraFrames keeps using the swapchain count.
+    const size_t extra_frames =
+        use_present_thread && !Settings::values.frame_gen.GetValue() && PresentDropMs() > 0 ? 2
+                                                                                            : 0;
+    const size_t frame_count = (std::min)(image_count + extra_frames, MAX_FRAMES_IN_FLIGHT);
+    auto cmdbuffers = cmdpool.Allocate(frame_count);
 
-    frames.resize(image_count);
+    frames.resize(frame_count);
     for (u32 i = 0; i < frames.size(); i++) {
         Frame& frame = frames[i];
         frame.index = i;
@@ -262,11 +284,46 @@ Frame* PresentManager::GetRenderFrame() {
     // Wait for free presentation frames
     const auto waiting = std::chrono::steady_clock::now();
     std::unique_lock lock{free_mutex};
-    free_cv.wait(lock, [this] { return !free_queue.empty(); });
-
-    // Take the frame from the queue
-    Frame* frame = free_queue.front();
-    free_queue.pop_front();
+    Frame* frame = nullptr;
+    // After PresentDropMs without a free frame, take back the oldest queued frame that is not at
+    // the front (the present thread may be pacing or presenting that one) and drop it: a display
+    // that stops taking frames (vkAcquireNextImageKHR blocked 76-140 ms) no longer stalls
+    // emulation.
+    const int drop_ms = PresentDropMs();
+    if (drop_ms > 0 && use_present_thread && !Settings::values.frame_gen.GetValue()) {
+        while (!free_cv.wait_for(lock, std::chrono::milliseconds{drop_ms},
+                                 [this] { return !free_queue.empty(); })) {
+            lock.unlock();
+            Frame* dropped = nullptr;
+            {
+                std::scoped_lock queue_lock{queue_mutex};
+                if (present_queue.size() >= 2) {
+                    dropped = present_queue[1];
+                    present_queue.erase(present_queue.begin() + 1);
+                }
+            }
+            if (dropped != nullptr) {
+                DiscardFrame(dropped);
+                static std::atomic<u32> logged{};
+                const u32 count = logged.fetch_add(1, std::memory_order_relaxed) + 1;
+                if (count <= 20 || (count & (count - 1)) == 0) {
+                    LOG_INFO(Render_Vulkan,
+                             "Present: no free frame for {} ms, dropped a queued frame ({} so far)",
+                             drop_ms, count);
+                }
+                frame = dropped;
+                break;
+            }
+            lock.lock();
+        }
+    } else {
+        free_cv.wait(lock, [this] { return !free_queue.empty(); });
+    }
+    if (frame == nullptr) {
+        // Take the frame from the queue
+        frame = free_queue.front();
+        free_queue.pop_front();
+    }
 
     // Wait for the presentation to be finished so all frame resources are free
     frame->present_done.Wait();
@@ -570,7 +627,20 @@ void PresentManager::DiscardFrame(Frame* frame) {
     };
 
     std::scoped_lock submit_lock{scheduler.submit_mutex};
-    void(device.GetGraphicsQueue().Submit(submit_info, *frame->present_done));
+    const VkResult result = device.GetGraphicsQueue().Submit(submit_info, *frame->present_done);
+    if (result == VK_SUCCESS) {
+        return;
+    }
+    if (result == VK_ERROR_DEVICE_LOST) {
+        device.ReportLoss();
+    }
+    // Nothing will signal the fence now, and the next use of this frame would wait on it for good.
+    LOG_ERROR(Render_Vulkan, "Discarding a frame failed ({})", string_VkResult(result));
+    frame->present_done = device.GetLogical().CreateFence({
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
+    });
 }
 
 void PresentManager::CopyToSwapchain(Frame* frame) {
