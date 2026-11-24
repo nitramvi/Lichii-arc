@@ -6477,7 +6477,7 @@ void TextureCacheRuntime::TranscodeAstcToBcn(
     BeginAstcTiming(image.guest_size_bytes);
     TranscodeAstcBatches(*astc_decoder_pass, *bc_encoder_pass, info, image.guest_size_bytes, map,
                          swizzles, *pending.image, pending.views, batch, bc3, output.buffer,
-                         output.offset, total, copies);
+                         output.offset, total, level_offsets, layer_bytes);
     scheduler.Record([](vk::CommandBuffer cmdbuf) {
         const VkMemoryBarrier barrier{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
