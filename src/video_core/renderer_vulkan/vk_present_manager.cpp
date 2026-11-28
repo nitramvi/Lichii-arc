@@ -46,9 +46,14 @@ constexpr u32 MAX_PRESENT_ATTEMPTS = 3;
 // frame before it drops a queued one (GetRenderFrame), 2 ms by default. EDEN_NX2_PRESENT_DROP=<ms>
 // sets it; 0 turns it and the extra render frames off.
 int PresentDropMs() {
+    // lichii-arc: off unless LICHII_PRESENT_DROP=1 (2 ms) or EDEN_NX2_PRESENT_DROP=<ms>.
     static const int ms = [] {
         const char* value = std::getenv("EDEN_NX2_PRESENT_DROP");
-        return value == nullptr ? 2 : (std::max)(0, std::atoi(value));
+        if (value != nullptr) {
+            return (std::max)(0, std::atoi(value));
+        }
+        const char* on = std::getenv("LICHII_PRESENT_DROP");
+        return on != nullptr && on[0] == '1' ? 2 : 0;
     }();
     return ms;
 }
