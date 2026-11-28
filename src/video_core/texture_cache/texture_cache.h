@@ -1466,8 +1466,12 @@ void TextureCache<P>::ApplyThresholdOverrides(bool log) {
         // a 24 ms texture stall every ~3 s. From 10 GiB of budget on, keep 2.5 GiB for everything
         // else; between 8 and 10 GiB ramp up to that from 5/8, so a budget moving across a size
         // does not move the threshold in a step. Only the native path re-reads the budget (every
-        // 30 frames), so only it may sit this close to the budget.
-        if (native_thresholds_applied && budget > 8_GiB) {
+        // 30 frames), so only it may sit this close to the budget. Lichii-arc: LICHII_TC_BIG_BUDGET=1.
+        static const bool big_budget = [] {
+            const char* value = std::getenv("LICHII_TC_BIG_BUDGET");
+            return value != nullptr && value[0] == '1';
+        }();
+        if (big_budget && native_thresholds_applied && budget > 8_GiB) {
             const u64 ramp = budget + budget / 4 - 5_GiB; // 5/8 of it at 8 GiB, joins below at 10
             max_critical = (std::max)(max_critical, (std::min)(ramp, budget - 2560_MiB));
         }

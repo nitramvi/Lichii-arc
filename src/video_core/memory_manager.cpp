@@ -285,8 +285,8 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr gpu_addr) const {
     }
     // The same few pages are looked up over and over (every draw rebinds its buffers and
     // textures): a small per-thread cache of page translations, dropped whenever any entry
-    // changes (map_serial moves after each map or unmap). EDEN_NX2_NO_TRANSLATION_CACHE=1
-    // turns it off.
+    // changes (map_serial moves after each map or unmap). Lichii-arc: only with
+    // LICHII_TRANSLATION_CACHE=1 (EDEN_NX2_NO_TRANSLATION_CACHE=1 still turns it off).
     struct CachedPage {
         u64 owner;
         u64 serial;
@@ -295,7 +295,11 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr gpu_addr) const {
     };
     static constexpr size_t CacheSize = 2048;
     static thread_local std::array<CachedPage, CacheSize> cache{};
-    static const bool use_cache = std::getenv("EDEN_NX2_NO_TRANSLATION_CACHE") == nullptr;
+    static const bool use_cache = [] {
+        const char* on = std::getenv("LICHII_TRANSLATION_CACHE");
+        return on != nullptr && on[0] == '1' &&
+               std::getenv("EDEN_NX2_NO_TRANSLATION_CACHE") == nullptr;
+    }();
     constexpr u64 SubpageBits = 12;
     constexpr u64 SubpageMask = (u64{1} << SubpageBits) - 1;
     const u64 owner_id = (u64{unique_identifier} << 1) | 1; // Never 0, the empty slot

@@ -440,15 +440,19 @@ std::optional<VideoCore::RasterizerDownloadArea> BufferCache<P>::GetFlushArea(DA
     // A preflushable mark persists and downloads later GPU writes at every fence. Native titles
     // instead keep read traps and flush on demand, except Ocarina of Time: its CPU reads ~200
     // GPU-written pages a second, and each on-demand flush stalls both its CPU and the GPU thread
-    // (conongnang/Lichii 7d1128aee3: 45 -> 50 fps in Kokiri Forest). EDEN_NX2_PREFLUSH=1/0 forces
-    // either.
+    // (conongnang/Lichii 7d1128aee3: 45 -> 50 fps in Kokiri Forest). Lichii-arc: the Ocarina rule
+    // only with LICHII_OOT_PREFLUSH=1; EDEN_NX2_PREFLUSH=1/0 forces either.
     static const int forced_preflush = [] {
         const char* value = std::getenv("EDEN_NX2_PREFLUSH");
         return value == nullptr ? -1 : (value[0] != '0' ? 1 : 0);
     }();
+    static const bool oot_preflush = [] {
+        const char* value = std::getenv("LICHII_OOT_PREFLUSH");
+        return value != nullptr && value[0] == '1';
+    }();
     constexpr u64 ocarina_of_time = 0x0400486024DEC000ULL;
     const bool preflush = forced_preflush >= 0 ? forced_preflush == 1
-                          : Settings::GetCurrentProgramID() == ocarina_of_time
+                          : oot_preflush && Settings::GetCurrentProgramID() == ocarina_of_time
                               ? true
                               : !Tegra::g_nx2_ampere.load(std::memory_order_relaxed);
     if (!area->preemtive) {
