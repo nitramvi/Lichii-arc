@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <system_error>
+#include <utility>
 
 #include <fmt/format.h>
 #define XXH_INLINE_ALL
@@ -54,12 +55,57 @@ u64 EnvU64(const char* name, u64 fallback) {
 
 } // Anonymous namespace
 
-bool AstcDiskCache::Enabled() {
+bool AstcDiskCache::DiskEnabled() {
     static const bool enabled = [] {
         const char* value = std::getenv("LICHII_ASTC_DISK_CACHE");
         return value != nullptr && value[0] == '1';
     }();
     return enabled;
+}
+
+bool AstcDiskCache::RamEnabled() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("LICHII_ASTC_RAM_CACHE");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
+
+bool AstcDiskCache::Enabled() {
+    return DiskEnabled() || RamEnabled();
+}
+
+bool AstcDiskCache::RamLookup(const Key& key, std::span<u8> out) {
+    std::scoped_lock lock{ram_mutex};
+    const auto it = ram.find(key);
+    if (it == ram.end() || it->second.data.size() != out.size()) {
+        return false;
+    }
+    std::memcpy(out.data(), it->second.data.data(), out.size());
+    ram_lru.splice(ram_lru.begin(), ram_lru, it->second.lru);
+    return true;
+}
+
+void AstcDiskCache::RamInsert(const Key& key, std::span<const u8> data) {
+    if (ram_limit == 0 || data.empty() || data.size() > ram_limit / 4) {
+        return;
+    }
+    std::scoped_lock lock{ram_mutex};
+    if (ram.contains(key)) {
+        return;
+    }
+    while (!ram_lru.empty() && ram_bytes + data.size() > ram_limit) {
+        const auto victim = ram.find(ram_lru.back());
+        if (victim != ram.end()) {
+            ram_bytes -= victim->second.data.size();
+            ram.erase(victim);
+        }
+        ram_lru.pop_back();
+    }
+    ram_lru.push_front(key);
+    ram.emplace(key, RamEntry{.data = std::vector<u8>(data.begin(), data.end()),
+                              .lru = ram_lru.begin()});
+    ram_bytes += data.size();
 }
 
 AstcDiskCache::Key AstcDiskCache::MakeKey(std::span<const u8> guest, std::span<const u8> meta) {
@@ -70,8 +116,11 @@ AstcDiskCache::Key AstcDiskCache::MakeKey(std::span<const u8> guest, std::span<c
 
 AstcDiskCache::AstcDiskCache()
     : limit_bytes{EnvU64("LICHII_ASTC_DISK_CACHE_MB", 2048) << 20},
-      window_start{std::chrono::steady_clock::now()} {
-    writer = std::thread([this] { WriterLoop(); });
+      window_start{std::chrono::steady_clock::now()},
+      ram_limit{RamEnabled() ? EnvU64("LICHII_ASTC_RAM_CACHE_MB", 512) << 20 : 0} {
+    if (DiskEnabled()) {
+        writer = std::thread([this] { WriterLoop(); });
+    }
 }
 
 AstcDiskCache::~AstcDiskCache() {
@@ -170,6 +219,9 @@ bool AstcDiskCache::CanQueue(size_t bytes) const {
     if (bytes == 0 || bytes > MaxRecordBytes) {
         return false;
     }
+    if (!DiskEnabled()) {
+        return true; // RAM only: no queue
+    }
     std::scoped_lock lock{queue_mutex};
     return queued_bytes + bytes <= MaxQueuedBytes;
 }
@@ -178,7 +230,19 @@ bool AstcDiskCache::Lookup(const Key& key, std::span<u8> out) {
     const auto begin = std::chrono::steady_clock::now();
     bool hit = false;
     bool from_previous = false;
-    {
+    if (ram_limit != 0 && RamLookup(key, out)) {
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin)
+                .count();
+        std::scoped_lock lock{stats_mutex};
+        ++hits;
+        ++window_hits;
+        ++window_ram_hits;
+        read_ms += ms;
+        window_read_ms += ms;
+        return true;
+    }
+    if (DiskEnabled()) {
         std::scoped_lock lock{mutex};
         EnsureOpen();
         if (usable) {
@@ -205,6 +269,9 @@ bool AstcDiskCache::Lookup(const Key& key, std::span<u8> out) {
             }
         }
     }
+    if (hit) {
+        RamInsert(key, out);
+    }
     if (from_previous && CanQueue(out.size())) {
         // Keep it past the next rotation.
         Store(key, std::vector<u8>(out.begin(), out.end()));
@@ -227,6 +294,13 @@ bool AstcDiskCache::Lookup(const Key& key, std::span<u8> out) {
 
 void AstcDiskCache::Store(const Key& key, std::vector<u8> data) {
     if (data.empty() || data.size() > MaxRecordBytes) {
+        return;
+    }
+    RamInsert(key, data);
+    if (!DiskEnabled()) {
+        std::scoped_lock stats_lock{stats_mutex};
+        ++stored;
+        ++window_stored;
         return;
     }
     {
@@ -341,13 +415,14 @@ void AstcDiskCache::Rotate() {
 
 void AstcDiskCache::Report(double saved_ms_estimate_per_hit) {
     const auto now = std::chrono::steady_clock::now();
-    u64 h{}, m{}, s{};
+    u64 h{}, m{}, s{}, rh{};
     double ms{};
     {
         std::scoped_lock lock{stats_mutex};
         if (now - window_start < std::chrono::seconds{10}) {
             return;
         }
+        rh = std::exchange(window_ram_hits, 0);
         h = window_hits;
         m = window_misses;
         s = window_stored;
@@ -366,11 +441,19 @@ void AstcDiskCache::Report(double saved_ms_estimate_per_hit) {
         disk = current_size + previous_size;
         entries = index.size();
     }
+    u64 in_ram{};
+    size_t ram_entries{};
+    {
+        std::scoped_lock lock{ram_mutex};
+        in_ram = ram_bytes;
+        ram_entries = ram.size();
+    }
     LOG_INFO(Render_Vulkan,
-             "ASTC disk cache in 10 s: {} hits ({:.1f} ms reading, ~{:.0f} ms of transcodes "
-             "saved), {} misses, {} stored; {} entries, {} MiB on disk",
-             h, ms, saved_ms_estimate_per_hit * static_cast<double>(h), m, s, entries,
-             disk >> 20);
+             "ASTC disk cache in 10 s: {} hits ({} from RAM; {:.1f} ms reading, ~{:.0f} ms of "
+             "transcodes saved), {} misses, {} stored; {} entries, {} MiB on disk; RAM {} "
+             "entries, {} of {} MiB",
+             h, rh, ms, saved_ms_estimate_per_hit * static_cast<double>(h), m, s, entries,
+             disk >> 20, ram_entries, in_ram >> 20, ram_limit >> 20);
 }
 
 } // namespace VideoCommon

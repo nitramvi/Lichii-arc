@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
 #include <filesystem>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -38,6 +40,12 @@ namespace VideoCommon {
 ///
 /// LICHII_ASTC_DISK_CACHE=1 turns it on (off by default); LICHII_ASTC_DISK_CACHE_MB sets the size
 /// limit (default 2048).
+///
+/// RAM tier (idea from HeyListen 9282de40c2's BC cache in RAM): LICHII_ASTC_RAM_CACHE=1 keeps the
+/// blocks of this session's transcodes in memory too, least recently used out past
+/// LICHII_ASTC_RAM_CACHE_MB (default 512). Alone (without LICHII_ASTC_DISK_CACHE) nothing is
+/// read from or written to disk: a texture made again (after the collector dropped it, or moved
+/// by the game's texture heap) copies its blocks from RAM instead of being decoded again.
 class AstcDiskCache {
 public:
     struct Key {
@@ -46,8 +54,12 @@ public:
         bool operator==(const Key&) const = default;
     };
 
-    /// Whether LICHII_ASTC_DISK_CACHE=1.
+    /// Whether LICHII_ASTC_DISK_CACHE=1 or LICHII_ASTC_RAM_CACHE=1.
     [[nodiscard]] static bool Enabled();
+    /// Whether LICHII_ASTC_DISK_CACHE=1.
+    [[nodiscard]] static bool DiskEnabled();
+    /// Whether LICHII_ASTC_RAM_CACHE=1.
+    [[nodiscard]] static bool RamEnabled();
 
     /// Hashes the guest bytes and the shape (`meta`, any bytes describing it).
     [[nodiscard]] static Key MakeKey(std::span<const u8> guest, std::span<const u8> meta);
@@ -91,6 +103,9 @@ private:
     };
 
     void EnsureOpen();
+    /// Copies a RAM entry of `key` into `out`; false on a miss.
+    bool RamLookup(const Key& key, std::span<u8> out);
+    void RamInsert(const Key& key, std::span<const u8> data);
     void ScanFile(u32 generation, Common::FS::IOFile& file, bool truncate_tail);
     void Rotate();
     void WriterLoop();
@@ -129,6 +144,18 @@ private:
     u64 window_stored{};
     double window_read_ms{};
     std::chrono::steady_clock::time_point window_start{};
+
+    // RAM tier (LICHII_ASTC_RAM_CACHE)
+    struct RamEntry {
+        std::vector<u8> data;
+        std::list<Key>::iterator lru;
+    };
+    std::mutex ram_mutex;
+    std::unordered_map<Key, RamEntry, KeyHash> ram;
+    std::list<Key> ram_lru; ///< Most recently used first
+    u64 ram_bytes{};
+    u64 ram_limit{};
+    u64 window_ram_hits{};
 };
 
 } // namespace VideoCommon
