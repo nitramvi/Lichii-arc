@@ -642,16 +642,46 @@ bool BufferCacheRuntime::IsFreeNow(u64 tick) {
     return scheduler.IsFree(tick);
 }
 
-bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
+bool BufferCacheRuntime::CanReorderUpload(Buffer& buffer,
                                           std::span<const VideoCommon::BufferCopy> copies) {
     if (Settings::values.disable_buffer_reorder) {
         return false;
     }
-    const bool can_use_upload_cmdbuf =
-        std::ranges::all_of(copies, [&](const VideoCommon::BufferCopy& copy) {
-            return !buffer.IsRegionUsed(copy.dst_offset, copy.size);
-        });
-    return can_use_upload_cmdbuf;
+    bool reorder = std::ranges::all_of(copies, [&](const VideoCommon::BufferCopy& copy) {
+        return !buffer.IsRegionUsed(copy.dst_offset, copy.size);
+    });
+    // lichii-arc (LICHII_UPLOAD_REORDER=1, port of zortos293/Lichii#2652, from NoobOFN/Lichii
+    // intel-xe3-clean-v2 6bb60e884a): an upload into a buffer used earlier ended the render pass
+    // (Ocarina of Time: about 32 a frame on Intel Arc, each storing and reloading every tile of the
+    // target). When only work whose submission has finished used the buffer, nothing in flight
+    // reads the regions, so the upload may still go to the upload command buffer. Off by default.
+    static const bool reorder_finished = [] {
+        const char* value = std::getenv("LICHII_UPLOAD_REORDER");
+        if (value == nullptr) {
+            value = std::getenv("EDEN_NX2_UPLOAD_REORDER");
+        }
+        const bool on = value != nullptr && value[0] == '1';
+        if (on) {
+            LOG_INFO(Render_Vulkan, "LICHII_UPLOAD_REORDER: uploads into buffers whose last use "
+                                    "finished go to the upload command buffer");
+        }
+        return on;
+    }();
+    if (!reorder_finished) {
+        return reorder;
+    }
+    if (!reorder) {
+        // A use in the open command buffer carries its current tick, which is never finished.
+        const auto tick = arena.TickOf(buffer.LastUsageTick());
+        reorder = tick && IsFreeNow(*tick);
+    }
+    // Whichever buffer the upload goes to, stamp its regions: a later upload to them stays in
+    // order behind it, since the upload command buffer has no barrier between its copies and the
+    // open command buffer runs after it.
+    for (const VideoCommon::BufferCopy& copy : copies) {
+        buffer.MarkUsage(copy.dst_offset, copy.size);
+    }
+    return reorder;
 }
 
 namespace {
