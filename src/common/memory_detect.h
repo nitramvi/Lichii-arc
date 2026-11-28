@@ -73,4 +73,13 @@ struct ProcessMemoryUsage {
 /// IsLowOnMemory for this host, read again at most once a second.
 [[nodiscard]] bool IsHostLowOnMemory();
 
+/// lichii-arc: whether LICHII_COMMIT_GROW=1 is set.
+[[nodiscard]] bool CommitGrowEnabled();
+
+/// lichii-arc (LICHII_COMMIT_GROW=1, Windows only, otherwise nothing): with less than
+/// `wanted_room` of commit left, asks Windows from a helper thread for a block of commit and gives
+/// it back at once, so a page file that may grow does (at most every 10 s, stops after 6 tries
+/// that did not raise the limit). Never blocks the caller.
+void RequestCommitGrowth(u64 commit_room, u64 wanted_room);
+
 } // namespace Common

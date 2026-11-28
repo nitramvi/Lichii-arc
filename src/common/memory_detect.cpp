@@ -31,7 +31,11 @@
 #include <chrono>
 #include <cstdio>
 
+#include <cstdlib>
+#include <thread>
+
 #include "common/literals.h"
+#include "common/logging.h"
 #include "common/memory_detect.h"
 
 namespace Common {
@@ -272,6 +276,91 @@ bool IsHostLowOnMemory() {
                   std::memory_order_relaxed);
     }
     return low.load(std::memory_order_relaxed);
+}
+
+// lichii-arc (LICHII_COMMIT_GROW=1, idea of Sacrappy/HeyListen 526591cabb, COMMIT1): a page file
+// that may grow (system managed, or a custom one whose maximum is above its minimum) only grows
+// when a commit request does not fit. The texture cache keeps itself under the commit that is
+// left (HostCriticalMemory), so no request ever fails, the file never grows and the textures stay
+// cut for the whole session. Near the limit a detached helper thread (never the GPU thread: the
+// request may wait while Windows extends the file) commits a block, gives it back at once and
+// reads the limit again: at most one try every 10 s, none after 6 tries in a row that did not
+// raise the limit (a fixed page file, or one at its maximum).
+#ifdef _WIN32
+namespace {
+struct CommitGrowState {
+    std::atomic<bool> busy{false};
+    std::atomic<s64> last_ns{0};
+    std::atomic<int> failed{0};
+};
+CommitGrowState commit_grow;
+
+u64 CommitLimitNow() {
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    return GlobalMemoryStatusEx(&status) ? u64{status.ullTotalPageFile} : 0;
+}
+
+void CommitGrowTry(u64 size) {
+    const u64 before = CommitLimitNow();
+    if (void* const block = VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS)) {
+        VirtualFree(block, 0, MEM_RELEASE);
+    }
+    const u64 after = CommitLimitNow();
+    if (after > before) {
+        commit_grow.failed.store(0);
+        LOG_INFO(Common_Memory,
+                 "LICHII_COMMIT_GROW: asked Windows for {} MiB of commit: the limit went from {} "
+                 "to {} MiB (the page file grew)",
+                 size >> 20, before >> 20, after >> 20);
+    } else {
+        const int failed = commit_grow.failed.fetch_add(1) + 1;
+        LOG_INFO(Common_Memory,
+                 "LICHII_COMMIT_GROW: Windows gave no more commit (the limit stays {} MiB; try {} "
+                 "of 6)",
+                 after >> 20, failed);
+    }
+    commit_grow.busy.store(false);
+}
+} // namespace
+#endif
+
+bool CommitGrowEnabled() {
+    static const bool enabled = [] {
+        const char* const value = std::getenv("LICHII_COMMIT_GROW");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
+
+void RequestCommitGrowth([[maybe_unused]] u64 commit_room, [[maybe_unused]] u64 wanted_room) {
+#ifdef _WIN32
+    if (!CommitGrowEnabled() || wanted_room == 0 || commit_room >= wanted_room) {
+        return;
+    }
+    if (commit_grow.failed.load() >= 6 || commit_grow.busy.load()) {
+        return;
+    }
+    const s64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch())
+                        .count();
+    const s64 last = commit_grow.last_ns.load();
+    if (last != 0 && now - last < s64{10'000'000'000}) {
+        return;
+    }
+    if (commit_grow.busy.exchange(true)) {
+        return;
+    }
+    commit_grow.last_ns.store(now);
+    // What the wanted room lacks, and the wanted room again, rounded up to 64 KiB.
+    constexpr u64 round = u64{64} << 10;
+    const u64 ask = ((wanted_room - commit_room) + wanted_room + round - 1) / round * round;
+    try {
+        std::thread(CommitGrowTry, ask).detach();
+    } catch (...) {
+        commit_grow.busy.store(false);
+    }
+#endif
 }
 
 } // namespace Common
