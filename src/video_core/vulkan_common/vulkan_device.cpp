@@ -2529,8 +2529,20 @@ void Device::RemoveUnsuitableExtensions() {
                                        VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
 
     // VK_EXT_robustness2
-    // Keep robustBufferAccess2: games read storage buffers out of bounds and AMD returns garbage
-    // without it (Ocarina's Hyrule Field fog volume turned the sky white).
+    // Keep robustBufferAccess2 on AMD: games read storage buffers out of bounds and AMD returns
+    // garbage without it (Ocarina's Hyrule Field fog volume turned the sky white). Lichii-arc:
+    // other drivers keep it off (it costs GPU time) unless LICHII_ROBUST_BUFFER2=1.
+    {
+        const char* robust = std::getenv("LICHII_ROBUST_BUFFER2");
+        const VkDriverId robust_driver = properties.driver.driverID;
+        const bool keep_robust =
+            (robust != nullptr && robust[0] == '1') ||
+            robust_driver == VK_DRIVER_ID_AMD_PROPRIETARY ||
+            robust_driver == VK_DRIVER_ID_AMD_OPEN_SOURCE || robust_driver == VK_DRIVER_ID_MESA_RADV;
+        if (!keep_robust) {
+            features.robustness2.robustBufferAccess2 = VK_FALSE;
+        }
+    }
     features.robustness2.robustImageAccess2 = VK_FALSE;
     extensions.robustness_2 = features.robustness2.nullDescriptor;
 
