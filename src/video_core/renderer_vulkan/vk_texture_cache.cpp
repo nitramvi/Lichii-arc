@@ -1399,6 +1399,62 @@ void UseBc3ForSwitch2OnSmallCards(const Device& device) {
 }
 } // Anonymous namespace
 
+void TextureCacheRuntime::BeginAstcTiming(u64 guest_bytes) {
+    if (!astc_time_pool || astc_time_open != ~0U) {
+        return;
+    }
+    if (astc_time_pending.size() >= AstcTimeSlots) {
+        return; // every slot still waits for the GPU
+    }
+    const u32 slot = astc_time_next;
+    astc_time_next = (astc_time_next + 1) % AstcTimeSlots;
+    astc_time_open = slot;
+    astc_time_open_bytes = guest_bytes;
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.Record([pool = *astc_time_pool, slot](vk::CommandBuffer cmdbuf) {
+        cmdbuf.ResetQueryPool(pool, slot * 2, 2);
+        cmdbuf.WriteTimestamp(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, slot * 2);
+    });
+}
+
+void TextureCacheRuntime::EndAstcTiming() {
+    if (astc_time_open == ~0U) {
+        return;
+    }
+    const u32 slot = std::exchange(astc_time_open, ~0U);
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.Record([pool = *astc_time_pool, slot](vk::CommandBuffer cmdbuf) {
+        cmdbuf.WriteTimestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, slot * 2 + 1);
+    });
+    astc_time_pending.push_back({scheduler.CurrentTick(), slot, astc_time_open_bytes});
+}
+
+void TextureCacheRuntime::ReadAstcTimings() {
+    while (!astc_time_pending.empty() && scheduler.IsFree(astc_time_pending.front().tick)) {
+        const AstcTimeSlot done = astc_time_pending.front();
+        astc_time_pending.pop_front();
+        std::array<u64, 2> stamps{};
+        const VkResult result = device.GetLogical().GetQueryResults(
+            *astc_time_pool, done.slot * 2, 2, sizeof(stamps), stamps.data(), sizeof(u64),
+            VK_QUERY_RESULT_64_BIT);
+        if (result != VK_SUCCESS || stamps[1] <= stamps[0] || done.bytes == 0) {
+            continue;
+        }
+        const double ns = static_cast<double>(stamps[1] - stamps[0]) * astc_timestamp_period;
+        const double per_byte = ns / static_cast<double>(done.bytes);
+        // Moving average over ~16 transcodes; the first one sets it.
+        astc_ns_per_byte =
+            astc_time_samples == 0 ? per_byte : astc_ns_per_byte + (per_byte - astc_ns_per_byte) / 16.0;
+        if ((++astc_time_samples & 255) == 1) {
+            LOG_INFO(Render_Vulkan,
+                     "LICHII_ASTC_DEFER_US: {} ASTC transcodes timed, {:.2f} ms per guest MiB "
+                     "(last {:.2f} ms for {} KiB)",
+                     astc_time_samples, astc_ns_per_byte * 1048576.0 / 1e6, ns / 1e6,
+                     done.bytes >> 10);
+        }
+    }
+}
+
 TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& scheduler_,
                                          MemoryAllocator& memory_allocator_,
                                          StagingBufferPool& staging_buffer_pool_,
@@ -1429,6 +1485,30 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
                                     compute_pass_descriptor_queue);
             if (VideoCommon::AstcDiskCache::Enabled()) {
                 astc_disk_cache = std::make_unique<VideoCommon::AstcDiskCache>();
+            }
+            // lichii-arc: LICHII_ASTC_DEFER_US times the transcodes on the GPU.
+            if (const char* us = std::getenv("LICHII_ASTC_DEFER_US"); us != nullptr && us[0] != '\0' &&
+                                                                    us[0] != '0') {
+                const auto physical = device.GetPhysical();
+                const u32 bits =
+                    physical.GetQueueFamilyProperties()[device.GetGraphicsFamily()]
+                        .timestampValidBits;
+                astc_timestamp_period = physical.GetProperties().limits.timestampPeriod;
+                if (bits != 0 && astc_timestamp_period > 0) {
+                    try {
+                        astc_time_pool = device.GetLogical().CreateQueryPool({
+                            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                            .pNext = nullptr,
+                            .flags = 0,
+                            .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                            .queryCount = AstcTimeSlots * 2,
+                            .pipelineStatistics = 0,
+                        });
+                    } catch (const vk::Exception&) {
+                        LOG_WARNING(Render_Vulkan,
+                                    "LICHII_ASTC_DEFER_US: no timestamp pool; budget by count");
+                    }
+                }
             }
         }
     }
@@ -3321,6 +3401,7 @@ void TextureCacheRuntime::TickFrame() {
         // A hit skips a decode, an encode and a submit: ~2 ms each on an Arc 140V.
         astc_disk_cache->Report(2.0);
     }
+    ReadAstcTimings();
     while (!pending_transcodes.empty() && scheduler.IsFree(pending_transcodes.front().tick)) {
         PendingTranscode& done = pending_transcodes.front();
         const u64 bytes = decode_bytes(done);
@@ -5902,6 +5983,7 @@ void TextureCacheRuntime::TranscodeAstcToBcn(
     // was past the decode, and two textures' blocks met in one buffer.
     auto output = staging_buffer_pool.Request(total, MemoryUsage::DeviceLocal, true);
 
+    BeginAstcTiming(image.guest_size_bytes);
     TranscodeAstcBatches(*astc_decoder_pass, *bc_encoder_pass, info, image.guest_size_bytes, map,
                          swizzles, *pending.image, pending.views, batch, bc3, output.buffer,
                          output.offset, total, level_offsets, layer_bytes);
@@ -5915,6 +5997,7 @@ void TextureCacheRuntime::TranscodeAstcToBcn(
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                0, barrier);
     });
+    EndAstcTiming();
     image.UploadMemory(output.buffer, output.offset, copies);
     if (disk_key && astc_disk_cache->CanQueue(total)) {
         auto readback = staging_buffer_pool.Request(total, MemoryUsage::Download, true);

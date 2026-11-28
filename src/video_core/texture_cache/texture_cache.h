@@ -4200,7 +4200,18 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             const char* value = std::getenv("LICHII_ASTC_DEFER_MAXWAIT");
             return value ? static_cast<u64>(std::strtoull(value, nullptr, 10)) : u64{30};
         }();
-        if (astc_budget != 0 || astc_budget_bytes != 0) {
+        // LICHII_ASTC_DEFER_US: budget by the transcodes' measured GPU time (microseconds a
+        // frame), from timestamps around each transcode (the runtime's ns per guest byte). Until
+        // a transcode has been timed, or without timestamps, the other budgets decide.
+        static const u64 astc_budget_us = [] {
+            const char* value = std::getenv("LICHII_ASTC_DEFER_US");
+            return value ? static_cast<u64>(std::strtoull(value, nullptr, 10)) : u64{0};
+        }();
+        double astc_ns_per_byte = 0.0;
+        if constexpr (requires { runtime.AstcDecodeNsPerByte(); }) {
+            astc_ns_per_byte = runtime.AstcDecodeNsPerByte();
+        }
+        if (astc_budget != 0 || astc_budget_bytes != 0 || astc_budget_us != 0) {
             if (lichii_astc_frame != frame_tick) {
                 if (lichii_astc_frame != ~0ULL && lichii_astc_frame / 600 != frame_tick / 600 &&
                     (lichii_astc_deferred != 0 || lichii_astc_done != 0)) {
@@ -4216,17 +4227,28 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
                 lichii_astc_frame = frame_tick;
                 lichii_astc_this_frame = 0;
                 lichii_astc_bytes_this_frame = 0;
+                lichii_astc_us_this_frame = 0.0;
             }
             const bool over_count = astc_budget != 0 && lichii_astc_this_frame >= astc_budget;
             const bool over_bytes =
                 astc_budget_bytes != 0 && lichii_astc_this_frame != 0 &&
                 lichii_astc_bytes_this_frame + image.guest_size_bytes > astc_budget_bytes;
+            const double est_us =
+                astc_ns_per_byte * static_cast<double>(image.guest_size_bytes) / 1000.0;
+            const bool over_time = astc_budget_us != 0 && astc_ns_per_byte > 0.0 &&
+                                   lichii_astc_this_frame != 0 &&
+                                   lichii_astc_us_this_frame + est_us >
+                                       static_cast<double>(astc_budget_us);
             const bool waited_enough = image.lichii_defer_since != ~0ULL &&
                                        frame_tick - image.lichii_defer_since >= astc_max_wait;
-            if (waited_enough && (over_count || over_bytes)) {
+            // With a time budget the count and size budgets are left out once the GPU time is
+            // known.
+            const bool timed = astc_budget_us != 0 && astc_ns_per_byte > 0.0;
+            const bool over = timed ? over_time : (over_count || over_bytes);
+            if (waited_enough && over) {
                 ++lichii_astc_forced;
             }
-            if ((over_count || over_bytes) && !waited_enough) {
+            if (over && !waited_enough) {
                 if (image.lichii_defer_since == ~0ULL) {
                     image.lichii_defer_since = frame_tick;
                 }
@@ -4260,6 +4282,7 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             ++lichii_astc_this_frame;
             ++lichii_astc_done;
             lichii_astc_bytes_this_frame += image.guest_size_bytes;
+            lichii_astc_us_this_frame += est_us;
             image.lichii_defer_since = ~0ULL;
         }
     }

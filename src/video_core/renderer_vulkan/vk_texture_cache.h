@@ -372,6 +372,29 @@ public:
     };
     std::deque<PendingAstcSave> pending_astc_saves;
 
+    /// lichii-arc (LICHII_ASTC_DEFER_US): GPU time of ASTC transcodes from timestamps around
+    /// each, as nanoseconds per guest byte (0 until measured), for a per-frame budget by time.
+    [[nodiscard]] double AstcDecodeNsPerByte() const noexcept {
+        return astc_ns_per_byte;
+    }
+    void BeginAstcTiming(u64 guest_bytes);
+    void EndAstcTiming();
+    void ReadAstcTimings();
+    vk::QueryPool astc_time_pool;
+    struct AstcTimeSlot {
+        u64 tick;
+        u32 slot;
+        u64 bytes;
+    };
+    std::deque<AstcTimeSlot> astc_time_pending;
+    static constexpr u32 AstcTimeSlots = 64;
+    u32 astc_time_next{};
+    u32 astc_time_open{~0U};
+    u64 astc_time_open_bytes{};
+    double astc_ns_per_byte{};
+    double astc_timestamp_period{};
+    u64 astc_time_samples{};
+
     std::optional<BlockLinearUnswizzle3DPass> bl3d_unswizzle_pass;
     const Settings::ResolutionScalingInfo& resolution;
     std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> view_formats;

@@ -1095,6 +1095,7 @@ private:
     u64 lichii_same_hit_astc = 0;
     u32 lichii_astc_this_frame = 0;
     u64 lichii_astc_bytes_this_frame = 0;
+    double lichii_astc_us_this_frame{}; ///< LICHII_ASTC_DEFER_US: estimated GPU time
     u64 lichii_astc_forced = 0;
     u64 lichii_astc_deferred = 0;
     u64 lichii_astc_done = 0;
