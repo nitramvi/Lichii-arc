@@ -131,6 +131,10 @@ REM      por segundos), pero como mucho N por cuadro; las demas esperan al cuadr
 REM      cuadros). Al entrar a una zona nueva, en vez de un congelon de 2-6 s. 0 = apagado.
 REM      26/11: 2 por cuadro (pedido de Pedro: bajon mas suave al entrar a zonas nuevas).
 set "LICHII_ASTC_DEFER=2"
+REM 27) (28/11) TEXTURAS IGUALES: si el juego reescribe una textura (hasta 8 MiB) con los mismos bytes, no se
+REM      vuelve a subir ni a convertir (idea de NX2navi). 1 = solo medir (LICHII_TEX_SAME en el log),
+REM      2 = medir y saltear. Si alguna textura no se actualiza (queda "congelada"), poner 1.
+set "LICHII_TEX_SAME=2"
 REM 15) PRESETS DE OoT (24/11). Si LICHII_OOT_PRESET tiene valor, pisa escalador y escala de arriba:
 REM      calidad = FSR 4 a 1440x810 -> 1080p (el mas lindo; ~24-27 fps a bateria)
 REM      rapido  = FSR 4 a 960x540  -> 1080p (mas fps, FSR 4 disimula la baja resolucion)

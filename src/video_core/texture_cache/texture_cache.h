@@ -9,6 +9,8 @@
 #include <atomic>
 #include <numeric>
 #include <cstdlib>
+
+#include <xxhash.h>
 #include <limits>
 #include <map>
 #include <new>
@@ -3964,6 +3966,54 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             }
             ++lichii_astc_this_frame;
             ++lichii_astc_done;
+        }
+    }
+
+    // lichii-arc: a texture the game rewrote with the same bytes keeps what's already on the GPU
+    // (idea from NX2navi's tex_same: compare by content before uploading a second time).
+    if (image.dirty_layers.empty() && image.guest_size_bytes <= 8_MiB) {
+        static const int same_mode = [] {
+            const char* value = std::getenv("LICHII_TEX_SAME");
+            return value ? std::atoi(value) : 0;
+        }();
+        if (same_mode != 0) {
+            if (True(image.flags & ImageFlagBits::GpuModified)) {
+                image.lichii_content_hashed = false; // the GPU wrote it: the host copy differs
+            } else {
+                Tegra::Memory::GpuGuestMemory<u8, Tegra::Memory::GuestMemoryFlags::UnsafeRead>
+                    guest(*gpu_memory, image.gpu_addr, image.guest_size_bytes,
+                          &swizzle_data_buffer);
+                const u64 hash = XXH3_64bits(guest.data(), guest.size());
+                const bool same = image.lichii_content_hashed && image.lichii_content_hash == hash;
+                ++lichii_same_checked;
+                if (same) {
+                    ++lichii_same_hits;
+                    lichii_same_hit_bytes += image.guest_size_bytes;
+                    if (IsPixelFormatASTC(image.info.format)) {
+                        ++lichii_same_hit_astc;
+                    }
+                }
+                if (lichii_same_window != frame_tick / 600) {
+                    if (lichii_same_window != ~0ULL && lichii_same_checked != 0) {
+                        LOG_INFO(HW_GPU,
+                                 "LICHII_TEX_SAME frames<{}: {} uploads checked, {} with the same "
+                                 "bytes ({:.1f} MiB, {} ASTC){}",
+                                 frame_tick, lichii_same_checked, lichii_same_hits,
+                                 static_cast<double>(lichii_same_hit_bytes) / 1048576.0,
+                                 lichii_same_hit_astc, same_mode >= 2 ? ", skipped" : "");
+                    }
+                    lichii_same_window = frame_tick / 600;
+                    lichii_same_checked = 0;
+                    lichii_same_hits = 0;
+                    lichii_same_hit_bytes = 0;
+                    lichii_same_hit_astc = 0;
+                }
+                if (same && same_mode >= 2) {
+                    return; // what's on the GPU already holds these bytes
+                }
+                image.lichii_content_hash = hash;
+                image.lichii_content_hashed = true;
+            }
         }
     }
 

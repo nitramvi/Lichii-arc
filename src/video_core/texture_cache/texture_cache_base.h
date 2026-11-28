@@ -1035,6 +1035,12 @@ private:
     // lichii-arc (LICHII_ASTC_DEFER=N): GPU ASTC decodes done this frame, and how many were pushed
     // to later frames, so entering an area spreads its textures over frames instead of one.
     u64 lichii_astc_frame = ~0ULL;
+    // lichii-arc (LICHII_TEX_SAME=1 measures, =2 also skips): re-uploads whose bytes didn't change.
+    u64 lichii_same_window = ~0ULL;
+    u64 lichii_same_checked = 0;
+    u64 lichii_same_hits = 0;
+    u64 lichii_same_hit_bytes = 0;
+    u64 lichii_same_hit_astc = 0;
     u32 lichii_astc_this_frame = 0;
     u64 lichii_astc_deferred = 0;
     u64 lichii_astc_done = 0;
