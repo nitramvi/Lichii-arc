@@ -180,6 +180,17 @@ set "LICHII_DEAD_TARGETS=1"
 set "LICHII_ASTC_RAM_CACHE=1"
 set "LICHII_ASTC_DEFER_US=4000"
 set "LICHII_TRANSLATION_CACHE=1"
+REM 31) (28/11 tarde) MEMORIA:
+REM      - LICHII_IMAGE_POOL=1: las texturas/render targets que el recolector borra quedan unos segundos
+REM        para reusarse en vez de crear imagenes nuevas (OoT crea ~80 por segundo al mover la camara).
+REM        Port del PR abierto de upstream zortos293/Lichii#1955. Log cada 10 s: "image pool".
+REM        Si aparecen texturas rotas o basura en pantalla: 0.
+REM      - LICHII_COMMIT_GROW=1: cuando a Windows le queda poco "commit" (RAM + paginacion), le pide mas
+REM        para que el archivo de paginacion crezca ANTES de recortar las texturas toda la sesion. Idea de
+REM        HeyListen 526591cabb. Log: "LICHII_COMMIT_GROW". Sirve si la paginacion puede crecer (minimo
+REM        menor que maximo, o administrada por el sistema).
+set "LICHII_IMAGE_POOL=1"
+set "LICHII_COMMIT_GROW=1"
 REM 15) PRESETS DE OoT (24/11). Si LICHII_OOT_PRESET tiene valor, pisa escalador y escala de arriba:
 REM      calidad = FSR 4 a 1440x810 -> 1080p (el mas lindo; ~24-27 fps a bateria)
 REM      rapido  = FSR 4 a 960x540  -> 1080p (mas fps, FSR 4 disimula la baja resolucion)

@@ -2,6 +2,21 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (28/11, tarde)
+
+**Objetivo: menos trabajo al crear imágenes y menos texturas recortadas por falta de memoria (todos los juegos, OoT en especial).** Sigue todo lo de la versión anterior (ítem 30, TEX_SAME, HANDLE_TABLE_COUNT, ASTC_DEFER, preset calidad, LSFG x2).
+
+Nuevo (apagado salvo en PRUEBA-vars.bat, ítem 31):
+- `LICHII_IMAGE_POOL=1` (port del PR abierto de upstream [zortos293/Lichii#1955](https://github.com/zortos293/Lichii/pull/1955), `EDEN_NX2_IMAGE_POOL`): las imágenes que el recolector de texturas borra (cuando la GPU ya terminó con ellas) quedan hasta 5 s en un pool; una imagen nueva con la misma forma toma una de ahí en vez de crear otra y pedir memoria. OoT pone los render targets de cada cuadro en posiciones que cambian: al mover la cámara crea y borra ~80 por segundo con pocas formas. El pool se achica solo (tope entre 64 MiB y 1 GiB según el margen) y se vacía si falta memoria. Con `LICHII_IMAGE_REAPER=1` la imagen va al pool en vez de al hilo que destruye. Log cada 10 s: `image pool 10.0s (per s): taken …, made new …`.
+- `LICHII_COMMIT_GROW=1` (idea de [HeyListen 526591cabb](https://github.com/Sacrappy/HeyListen/commit/526591cabb635c03aba5919b323b35ffdd3b13e3)): el umbral de texturas está atado al "commit" que le queda a Windows (RAM + archivo de paginación). Si la paginación puede crecer, solo crece cuando un pedido no entra, y el emulador nunca hace ese pedido porque antes recorta las texturas → quedan recortadas toda la sesión. Ahora, con menos de 4 GiB de commit libre, un hilo aparte pide un bloque y lo devuelve al toque (como mucho cada 10 s; deja de intentar tras 6 intentos sin que el límite suba). Log: `LICHII_COMMIT_GROW: … the limit went from X to Y MiB`.
+
+Arreglo (siempre activo): un rescan cancelado de la lista de juegos no pierde los updates registrados (Restart podía arrancar el juego sin su update). Port de Fritchii d65ae21a20 (upstream 913e63a4a1, tomvita).
+
+Qué probar (con PRUEBA.bat, se actualiza solo):
+1. OoT girando la cámara rápido en el campo y entrando a zonas nuevas: tirones y fps. En el log, la línea `image pool` (cuánto se reusa) y si aparece `LICHII_COMMIT_GROW`.
+2. Que no haya texturas rotas, basura o parpadeos nuevos (si aparecen: `LICHII_IMAGE_POOL=0`).
+3. Otro juego cualquiera.
+
 ## Esta versión (28/11, backlog completo)
 
 **Objetivo: todo el backlog de mejoras de otros forks portado (pedido de Pedro: "aplicá todo ya"), detrás de variables, con lo que aplica a la Claw prendido en PRUEBA-vars.bat (ítem 30).** Sigue todo lo de la versión anterior (TEX_SAME, HANDLE_TABLE_COUNT, ASTC_DEFER=2, preset calidad, LSFG x2).
