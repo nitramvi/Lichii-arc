@@ -273,6 +273,8 @@ public:
     bool AddEntriesFromContainer(VirtualFile file, bool only_content = false,
                                  std::optional<u64> base_program_id = std::nullopt);
     void ClearAllEntries();
+    // Exchanges every entry with other's.
+    void SwapEntries(ManualContentProvider& other) noexcept;
 
     /// Publish the paths from the last completed game-list scan, independently of NCA entries.
     void ReplaceApplicationPaths(GameListApplicationPaths paths);

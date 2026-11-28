@@ -1366,6 +1366,11 @@ std::vector<u64> ManualContentProvider::ListApplicationFiles() const {
     return program_ids;
 }
 
+void ManualContentProvider::SwapEntries(ManualContentProvider& other) noexcept {
+    entries.swap(other.entries);
+    multi_version_entries.swap(other.multi_version_entries);
+}
+
 void ManualContentProvider::Refresh() {}
 
 bool ManualContentProvider::HasEntry(u64 title_id, ContentRecordType type) const {
