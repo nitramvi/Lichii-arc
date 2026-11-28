@@ -134,7 +134,7 @@ set "LICHII_ASTC_DEFER=2"
 REM 27) (28/11) TEXTURAS IGUALES: si el juego reescribe una textura (hasta 8 MiB) con los mismos bytes, no se
 REM      vuelve a subir ni a convertir (idea de NX2navi). 1 = solo medir (LICHII_TEX_SAME en el log),
 REM      2 = medir y saltear. Si alguna textura no se actualiza (queda "congelada"), poner 1.
-set "LICHII_TEX_SAME=2"
+set "LICHII_TEX_SAME=0"
 REM 28) (28/11) TABLA DE LUCES DE OoT: se ligan solo las sombras de las luces del cuadro (las demas entradas
 REM      son restos que nombran texturas ajenas y las hacian re-subir, p. ej. al cerrar la pausa). Port de
 REM      Longshot #2258 via HeyListen. 0 = como antes.
@@ -169,16 +169,21 @@ REM      congela mientras compila), LICHII_OOT_PREFLUSH=1 (mas copias de GPU; ay
 REM      limite), LICHII_TC_UPLOAD_STALE=1 (manchas blancas de niebla tras sesiones largas, mas subidas),
 REM      LICHII_TC_BIG_BUDGET=1 (placas de 10 GB o mas), LICHII_PRESENT_DROP=1 (sin frame gen),
 REM      LICHII_ROBUST_BUFFER2=1 (en AMD ya va solo).
+REM      (28/11 15:10) Apagadas tras la prueba de Pedro ("super frenado", 15 fps): el hilo de la GPU paso
+REM      de 35 a 63 ms por cuadro subiendo texturas y la GPU quedo esperando (700-1100 MHz, 1-3 W).
+REM      Sin aciertos que lo paguen: TEX_SAME (5 de 2030), ASTC_RAM_CACHE (2 de ~600), DEAD_TARGETS e
+REM      IMAGE_POOL (imagenes borradas y vueltas a crear ~96/s), ASTC_DEFER_US=4000 (demasiado justo:
+REM      36000 usos esperando), SCENE_TRIM. Queda LICHII_ASTC_DEFER=2 como antes.
 set "LICHII_ASYNC_TRANSLATE=1"
 set "LICHII_HELD_BUILD_INLINE=1"
 set "LICHII_WAIT_PRIORITIZE=1"
 set "LICHII_COLD_SKIP=1"
 set "LICHII_NEW_PIPELINE_BUDGET=1"
 set "LICHII_DESTROY_SHARE=1"
-set "LICHII_SCENE_TRIM=1"
-set "LICHII_DEAD_TARGETS=1"
-set "LICHII_ASTC_RAM_CACHE=1"
-set "LICHII_ASTC_DEFER_US=4000"
+set "LICHII_SCENE_TRIM=0"
+set "LICHII_DEAD_TARGETS=0"
+set "LICHII_ASTC_RAM_CACHE=0"
+set "LICHII_ASTC_DEFER_US=0"
 set "LICHII_TRANSLATION_CACHE=1"
 REM 31) (28/11 tarde) MEMORIA Y GPU:
 REM      - LICHII_IMAGE_POOL=1: las texturas/render targets que el recolector borra quedan unos segundos
@@ -193,7 +198,7 @@ REM      - LICHII_UPLOAD_REORDER=1: una subida a un bufer que la GPU ya termino 
 REM        subidas sin cortar el render pass (OoT en Intel Arc cortaba ~32 por cuadro, cada corte guarda y
 REM        vuelve a cargar toda la imagen). PR abierto de upstream zortos293/Lichii#2652 (de NoobOFN).
 REM        Si aparecen geometria o efectos rotos: 0.
-set "LICHII_IMAGE_POOL=1"
+set "LICHII_IMAGE_POOL=0"
 set "LICHII_UPLOAD_REORDER=1"
 set "LICHII_COMMIT_GROW=1"
 REM 15) PRESETS DE OoT (24/11). Si LICHII_OOT_PRESET tiene valor, pisa escalador y escala de arriba:
