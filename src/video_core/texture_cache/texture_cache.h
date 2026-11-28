@@ -3923,20 +3923,47 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             const char* value = std::getenv("LICHII_ASTC_DEFER");
             return value ? static_cast<u32>(std::strtoul(value, nullptr, 10)) : 0u;
         }();
-        if (astc_budget != 0) {
+        // LICHII_ASTC_DEFER_KB: budget by size (guest KiB a frame, a proxy for the decode's GPU
+        // time) instead of by count; LICHII_ASTC_DEFER_MAXWAIT: frames a texture can wait before it
+        // is decoded anyway (default 30), so none waits forever behind bigger ones.
+        static const u64 astc_budget_bytes = [] {
+            const char* value = std::getenv("LICHII_ASTC_DEFER_KB");
+            return value ? static_cast<u64>(std::strtoull(value, nullptr, 10)) * 1024 : u64{0};
+        }();
+        static const u64 astc_max_wait = [] {
+            const char* value = std::getenv("LICHII_ASTC_DEFER_MAXWAIT");
+            return value ? static_cast<u64>(std::strtoull(value, nullptr, 10)) : u64{30};
+        }();
+        if (astc_budget != 0 || astc_budget_bytes != 0) {
             if (lichii_astc_frame != frame_tick) {
                 if (lichii_astc_frame != ~0ULL && lichii_astc_frame / 600 != frame_tick / 600 &&
                     (lichii_astc_deferred != 0 || lichii_astc_done != 0)) {
                     LOG_INFO(HW_GPU,
-                             "LICHII_ASTC_DEFER frames<{}: {} decoded, {} uses waited a frame",
-                             frame_tick, lichii_astc_done, lichii_astc_deferred);
+                             "LICHII_ASTC_DEFER frames<{}: {} decoded, {} uses waited a frame, "
+                             "{} decoded over budget after waiting",
+                             frame_tick, lichii_astc_done, lichii_astc_deferred,
+                             lichii_astc_forced);
+                    lichii_astc_forced = 0;
                     lichii_astc_done = 0;
                     lichii_astc_deferred = 0;
                 }
                 lichii_astc_frame = frame_tick;
                 lichii_astc_this_frame = 0;
+                lichii_astc_bytes_this_frame = 0;
             }
-            if (lichii_astc_this_frame >= astc_budget) {
+            const bool over_count = astc_budget != 0 && lichii_astc_this_frame >= astc_budget;
+            const bool over_bytes =
+                astc_budget_bytes != 0 && lichii_astc_this_frame != 0 &&
+                lichii_astc_bytes_this_frame + image.guest_size_bytes > astc_budget_bytes;
+            const bool waited_enough = image.lichii_defer_since != ~0ULL &&
+                                       frame_tick - image.lichii_defer_since >= astc_max_wait;
+            if (waited_enough && (over_count || over_bytes)) {
+                ++lichii_astc_forced;
+            }
+            if ((over_count || over_bytes) && !waited_enough) {
+                if (image.lichii_defer_since == ~0ULL) {
+                    image.lichii_defer_since = frame_tick;
+                }
                 // Over this frame's budget: keep it marked for upload so the next use (a later
                 // frame) decodes it, and show zero blocks (black/transparent) until then instead
                 // of whatever the memory held.
@@ -3966,6 +3993,8 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             }
             ++lichii_astc_this_frame;
             ++lichii_astc_done;
+            lichii_astc_bytes_this_frame += image.guest_size_bytes;
+            image.lichii_defer_since = ~0ULL;
         }
     }
 

@@ -9,6 +9,10 @@ Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lic
 Nuevo nuestro (apagado salvo en PRUEBA-vars.bat, ítem 27):
 - `LICHII_TEX_SAME=2`: antes de volver a subir una textura (hasta 8 MiB) que el juego reescribió, compara sus bytes con los de la última subida (XXH3); si son iguales no la sube ni la convierte (en la Claw cada ASTC re-subida es una conversión en la GPU). Las que escribió la GPU nunca se saltean. Idea de NX2navi ([5eef43742d](https://github.com/tangerineturtle1/NX2navi/commit/5eef43742db6e798cdef7c8e3f1e9b7949dc871d): en una RTX 5090, de ~50.000 a ~500 re-subidas en el campo). Cada 600 cuadros, en el log: `LICHII_TEX_SAME ... uploads checked, N with the same bytes (MiB, ASTC), skipped`. Con `1` solo mide.
 
+Del relevamiento de Pedro (28/11), también en PRUEBA-vars.bat:
+- `LICHII_HANDLE_TABLE_COUNT=1` (ítem 28): la tabla de luces de OoT (una sombra por luz) se liga solo hasta la cantidad de luces del cuadro que dice la propia tabla; las entradas de atrás son restos que nombran texturas que el juego ya reusó y que, si una escritura de la GPU las marcó, se re-subían (gigabytes al cerrar la pausa, según Longshot). Port de Longshot b9bd74a25 (#2258, Veix) vía [HeyListen 1bd249f12b](https://github.com/Sacrappy/HeyListen/commit/1bd249f12bb89e6cd97c93132e7fa7a63f612667), en `EvaluateTextureHandles`. Solo corta tablas con ese formato exacto; cualquier otra se liga entera.
+- `LICHII_ASTC_DEFER_MAXWAIT=30` (ítem 29): con el reparto de ASTC, ninguna textura espera más de 30 cuadros aunque haya cola. Opcional `LICHII_ASTC_DEFER_KB`: presupuesto por tamaño por cuadro en vez de por cantidad.
+
 Nuevo de upstream (nx2 al 28/11): #2664 (fast draw no pierde una escritura que termina cruzando un resolve), #2657 (búferes uniformes del post-proceso con el uso correcto), #2653/#2647 (TLD.SCR.LZ.MS), #1595 (fsr4-vk con el descriptor viejo en Linux; en Windows ya lo hacíamos con reintento), #2619/#2622/#2624/#2643/#2628/#2623 (nvdrv/host1x: cierres y valores del juego validados), #2649, #2641, #2606, #2610, #2662.
 
 Qué probar (con PRUEBA.bat, se actualiza solo):

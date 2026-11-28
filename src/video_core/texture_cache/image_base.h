@@ -146,6 +146,8 @@ struct ImageBase {
     /// lichii-arc (LICHII_TEX_SAME): hash of the guest bytes of the last full upload.
     u64 lichii_content_hash = 0;
     bool lichii_content_hashed = false;
+    /// lichii-arc (LICHII_ASTC_DEFER): frame its decode was first pushed back, ~0 when not waiting.
+    u64 lichii_defer_since = ~0ULL;
     /// frame_tick + 1 of the first frame a render pass other than a clear wrote it, or 0.
     u64 first_written_frame = 0;
     bool xc2_lut_view = false;

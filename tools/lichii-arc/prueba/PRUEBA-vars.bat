@@ -135,6 +135,13 @@ REM 27) (28/11) TEXTURAS IGUALES: si el juego reescribe una textura (hasta 8 MiB
 REM      vuelve a subir ni a convertir (idea de NX2navi). 1 = solo medir (LICHII_TEX_SAME en el log),
 REM      2 = medir y saltear. Si alguna textura no se actualiza (queda "congelada"), poner 1.
 set "LICHII_TEX_SAME=2"
+REM 28) (28/11) TABLA DE LUCES DE OoT: se ligan solo las sombras de las luces del cuadro (las demas entradas
+REM      son restos que nombran texturas ajenas y las hacian re-subir, p. ej. al cerrar la pausa). Port de
+REM      Longshot #2258 via HeyListen. 0 = como antes.
+set "LICHII_HANDLE_TABLE_COUNT=1"
+REM 29) (28/11) Reparto de ASTC (item 26): ninguna textura espera mas de 30 cuadros (~1 s) aunque haya cola.
+REM      LICHII_ASTC_DEFER_KB=N reparte por tamano (KiB por cuadro) en vez de por cantidad (vacio = por cantidad).
+set "LICHII_ASTC_DEFER_MAXWAIT=30"
 REM 15) PRESETS DE OoT (24/11). Si LICHII_OOT_PRESET tiene valor, pisa escalador y escala de arriba:
 REM      calidad = FSR 4 a 1440x810 -> 1080p (el mas lindo; ~24-27 fps a bateria)
 REM      rapido  = FSR 4 a 960x540  -> 1080p (mas fps, FSR 4 disimula la baja resolucion)

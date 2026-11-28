@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -111,10 +112,82 @@ void EvaluateTextureHandles(const Shader::Info& info, u32 program, Memory& gpu_m
         }
         return bases[binding] != 0 ? gpu_memory.template Read<u32>(bases[binding] + offset) : 0U;
     };
-    for (u32 element = 0; element < count; ++element) {
+    // lichii-arc (LICHII_HANDLE_TABLE_COUNT=1, port of Longshot b9bd74a25 #2258 by Veix, via
+    // HeyListen 1bd249f12b): OoT's light table has a record per light of the frame (3 in Kokiri
+    // Forest, ~40 in Castle Town at night) but the array is bound with all its elements; the
+    // records behind the table's own count are leftovers whose handles name slots the game gave to
+    // other textures since, and fetching them re-uploads those textures (gigabytes after the pause
+    // menu closes). Only a table that shows that layout is cut: records of one size from byte 16,
+    // element k's handle inside record k, word 0 the record count, word 2 the capacity that the
+    // storage buffer's size holds. Anything else is bound whole, as before.
+    const u32 live = [&]() -> u32 {
+        static const bool enabled = [] {
+            const char* value = std::getenv("LICHII_HANDLE_TABLE_COUNT");
+            return value && value[0] == '1';
+        }();
+        if (!enabled || count < 2) {
+            return count;
+        }
+        const auto& code = info.handle_programs[program];
+        u32 table = ~0U;
+        u32 reads = 0;
+        const auto read_offset = [&](u32 binding, u32 offset) -> u32 {
+            table = binding;
+            ++reads;
+            return offset;
+        };
+        const auto offset_of = [&](u32 element) -> std::optional<u32> {
+            reads = 0;
+            const auto offset = Shader::EvaluateHandleProgram(code, read_cbuf, read_offset, element);
+            return reads == 1 ? offset : std::nullopt;
+        };
+        const auto first = offset_of(0);
+        const auto second = offset_of(1);
+        if (!first || !second || *second <= *first) {
+            return count;
+        }
+        const u32 off0 = *first;
+        const u32 record = *second - *first;
+        for (const u32 element : {2U, count - 1}) {
+            if (element < 2 || element >= count) {
+                continue;
+            }
+            const auto offset = offset_of(element);
+            if (!offset || *offset != off0 + element * record) {
+                return count; // masked or clamped index: elements past the count may be live
+            }
+        }
+        if (record < 4 || off0 < 16 || off0 - 16 >= record ||
+            table >= info.storage_buffers_descriptors.size() || table >= bases.size()) {
+            return count;
+        }
+        const auto& descriptor = info.storage_buffers_descriptors[table];
+        if (descriptor.indirect_offset != ~0U) {
+            return count;
+        }
+        const GPUVAddr cbuf{cbuf_address(descriptor.cbuf_index)};
+        if (cbuf == 0) {
+            return count;
+        }
+        const GPUVAddr base{gpu_memory.template Read<u64>(cbuf + descriptor.cbuf_offset)};
+        const u64 size{gpu_memory.template Read<u32>(cbuf + descriptor.cbuf_offset + 8)};
+        if (base == 0 || (base & 15) != 0 || size < 16) {
+            return count;
+        }
+        const u32 records = gpu_memory.template Read<u32>(base);
+        const u32 capacity = gpu_memory.template Read<u32>(base + 8);
+        if (capacity == 0 || (size - 16) / record != capacity || records > capacity) {
+            return count;
+        }
+        return (std::min)(count, records);
+    }();
+    for (u32 element = 0; element < live; ++element) {
         output(element, Shader::EvaluateHandleProgram(info.handle_programs[program], read_cbuf,
                                                       read_storage, element)
                             .value_or(0U));
+    }
+    for (u32 element = live; element < count; ++element) {
+        output(element, 0U); // names no texture
     }
 }
 
