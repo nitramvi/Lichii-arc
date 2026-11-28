@@ -309,6 +309,17 @@ ConfigureFuncPtr ConfigureFunc(const std::array<bool, NUM_STAGES>& stages,
 }
 
 std::atomic<std::chrono::nanoseconds::rep> hold_time_ns{};
+// A draw held for its pipeline runs the build on the waiting thread when no worker has started it,
+// instead of waiting behind every NeedNow build queued before it (port of zortos293/Lichii#321
+// via conongnang/Lichii 18a5a8ea89; Ocarina held draws up to 952 ms per 10 s without it).
+// Lichii-arc: only with LICHII_HELD_BUILD_INLINE=1.
+bool HeldBuildInline() {
+    static const bool enabled = [] {
+        const char* const value = std::getenv("LICHII_HELD_BUILD_INLINE");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
 // EDEN_NX2_TEXTURE_MEMO_VERIFY=1, read once: draws resolved from a memo are also resolved in full
 // and compared.
 bool TextureMemoVerify() {
@@ -2115,7 +2126,7 @@ bool GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
             scheduler.Record([this](vk::CommandBuffer) {
                 const VideoCommon::Nx2Profile::Scope scope{
                     VideoCommon::Nx2Profile::Zone::PipelineWait};
-                build->Wait(!worker_only_build);
+                build->Wait(!worker_only_build || HeldBuildInline());
             });
         }
         scheduler.Record([this, descriptor_data, groups = mesh_groups, capacity = mesh_capacity,
@@ -2302,7 +2313,7 @@ void GraphicsPipeline::RecordBinding(const PreparedBinding& binding,
             const auto begin = std::chrono::steady_clock::now();
             // With EDEN_NX2_HEAVY_SKIP the workers are busy with skipped heavy builds (seconds
             // each); a held draw builds its own pipeline here instead of waiting behind them.
-            build->Wait(!worker_only_build || HeavySkipWords() != 0);
+            build->Wait(!worker_only_build || HeavySkipWords() != 0 || HeldBuildInline());
             const auto held = std::chrono::steady_clock::now() - begin;
             hold_time_ns.fetch_add(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(held).count(),
