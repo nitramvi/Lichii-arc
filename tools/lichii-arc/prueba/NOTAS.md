@@ -2,6 +2,19 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (28/11, mañana)
+
+**Objetivo: menos trabajo repetido con texturas (todos los juegos, OoT en especial) + upstream al día.** Sigue todo lo anterior: preset `calidad` (FSR 4, salida 1600x900), `LICHII_ASTC_DEFER=2` (texturas ASTC repartidas, 2 por cuadro), `LICHII_ASTC_ASYNC=0`, `LICHII_BUF_BATCH_PLAIN=1`, LSFG x2.
+
+Nuevo nuestro (apagado salvo en PRUEBA-vars.bat, ítem 27):
+- `LICHII_TEX_SAME=2`: antes de volver a subir una textura (hasta 8 MiB) que el juego reescribió, compara sus bytes con los de la última subida (XXH3); si son iguales no la sube ni la convierte (en la Claw cada ASTC re-subida es una conversión en la GPU). Las que escribió la GPU nunca se saltean. Idea de NX2navi ([5eef43742d](https://github.com/tangerineturtle1/NX2navi/commit/5eef43742db6e798cdef7c8e3f1e9b7949dc871d): en una RTX 5090, de ~50.000 a ~500 re-subidas en el campo). Cada 600 cuadros, en el log: `LICHII_TEX_SAME ... uploads checked, N with the same bytes (MiB, ASTC), skipped`. Con `1` solo mide.
+
+Nuevo de upstream (nx2 al 28/11): #2664 (fast draw no pierde una escritura que termina cruzando un resolve), #2657 (búferes uniformes del post-proceso con el uso correcto), #2653/#2647 (TLD.SCR.LZ.MS), #1595 (fsr4-vk con el descriptor viejo en Linux; en Windows ya lo hacíamos con reintento), #2619/#2622/#2624/#2643/#2628/#2623 (nvdrv/host1x: cierres y valores del juego validados), #2649, #2641, #2606, #2610, #2662.
+
+Qué probar (con PRUEBA.bat, se actualiza solo):
+1. OoT en el recorrido de siempre, abriendo y cerrando la pausa un par de veces: "game FPS", tirones, y que ninguna textura quede "congelada" (si pasa: `LICHII_TEX_SAME=1`).
+2. Otro juego cualquiera (texturas animadas o que cambian, por el ítem 27).
+
 ## Esta versión (26/11, madrugada)
 
 **Objetivo: menos esperas de la GPU por copias de búferes (todos los juegos, OoT en especial) + upstream al día.** Sigue todo lo anterior (preset `calidad` con FSR 4 construido en segundo plano, `LICHII_OOT_UPSCALE_OUT=0.833`, `LICHII_ASTC_ASYNC=1`, QUERY_WAIT_LAST, PRESENT_SKIP_1TO1, LSFG x2, etc.).
