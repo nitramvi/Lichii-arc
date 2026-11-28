@@ -10,6 +10,10 @@
 #include <numeric>
 #include <cstdlib>
 
+// Inline (as the other video_core users): the exe's link found no XXH3_64bits otherwise.
+#ifndef XXH_INLINE_ALL
+#define XXH_INLINE_ALL
+#endif
 #include <xxhash.h>
 #include <limits>
 #include <map>
