@@ -134,7 +134,7 @@ set "LICHII_ASTC_DEFER=2"
 REM 27) (28/11) TEXTURAS IGUALES: si el juego reescribe una textura (hasta 8 MiB) con los mismos bytes, no se
 REM      vuelve a subir ni a convertir (idea de NX2navi). 1 = solo medir (LICHII_TEX_SAME en el log),
 REM      2 = medir y saltear. Si alguna textura no se actualiza (queda "congelada"), poner 1.
-set "LICHII_TEX_SAME=2"
+set "LICHII_TEX_SAME=0"
 REM 28) (28/11) TABLA DE LUCES DE OoT: se ligan solo las sombras de las luces del cuadro (las demas entradas
 REM      son restos que nombran texturas ajenas y las hacian re-subir, p. ej. al cerrar la pausa). Port de
 REM      Longshot #2258 via HeyListen. 0 = como antes.
@@ -177,6 +177,9 @@ REM      36000 usos esperando), SCENE_TRIM. Queda LICHII_ASTC_DEFER=2 como antes
 REM      (28/11 15:16) Error de diagnostico: las dos partidas eran en Windows "Equilibrado" (GPU a 1 GHz);
 REM      con y sin estas variables dio igual (65,7 vs 65,9 ms). En Maximo rendimiento: 20-25 fps, como el
 REM      26/11. Vuelven a prenderse; ASTC_DEFER_US sube a 8000 (con 4000 esperaban demasiadas).
+REM      (28/11 15:25, OoT en Maximo rendimiento) Apagadas: ASTC_DEFER_US (estima por tamano, pero cada
+REM      conversion cuesta ~1,5 ms fija: dejo pasar 64 texturas chicas en un cuadro = tiron de 0,5 s en el
+REM      seg. 84), TEX_SAME (0 de 399) y ASTC_RAM_CACHE (0 de 33). Queda el reparto LICHII_ASTC_DEFER=2.
 set "LICHII_ASYNC_TRANSLATE=1"
 set "LICHII_HELD_BUILD_INLINE=1"
 set "LICHII_WAIT_PRIORITIZE=1"
@@ -185,8 +188,8 @@ set "LICHII_NEW_PIPELINE_BUDGET=1"
 set "LICHII_DESTROY_SHARE=1"
 set "LICHII_SCENE_TRIM=1"
 set "LICHII_DEAD_TARGETS=1"
-set "LICHII_ASTC_RAM_CACHE=1"
-set "LICHII_ASTC_DEFER_US=8000"
+set "LICHII_ASTC_RAM_CACHE=0"
+set "LICHII_ASTC_DEFER_US=0"
 set "LICHII_TRANSLATION_CACHE=1"
 REM 31) (28/11 tarde) MEMORIA Y GPU:
 REM      - LICHII_IMAGE_POOL=1: las texturas/render targets que el recolector borra quedan unos segundos
