@@ -142,6 +142,44 @@ set "LICHII_HANDLE_TABLE_COUNT=1"
 REM 29) (28/11) Reparto de ASTC (item 26): ninguna textura espera mas de 30 cuadros (~1 s) aunque haya cola.
 REM      LICHII_ASTC_DEFER_KB=N reparte por tamano (KiB por cuadro) en vez de por cantidad (vacio = por cantidad).
 set "LICHII_ASTC_DEFER_MAXWAIT=30"
+REM 30) (28/11 manana) TODO EL BACKLOG: mejoras de conongnang, Fritchii y HeyListen portadas hoy. Cada una
+REM      tiene su variable; 0 (o borrar la linea) = como antes.
+REM      Sombreadores nuevos (primera vez en cada zona):
+REM      - LICHII_ASYNC_TRANSLATE: los sombreadores nuevos se traducen en otro hilo mientras su dibujo se
+REM        saltea, en vez de frenar el hilo de la GPU (conongnang ce43cb4c62: esperas de 40-600 ms a 1-70).
+REM      - LICHII_HELD_BUILD_INLINE: un dibujo que tiene que esperar su sombreador lo compila el mismo
+REM        hilo en vez de hacer fila detras de los demas (zortos293#321).
+REM      - LICHII_WAIT_PRIORITIZE: los sombreadores que un dibujo va a esperar pasan al frente de la fila.
+REM      - LICHII_COLD_SKIP: los dibujos de sombras (solo profundidad) tambien se pueden saltear mientras
+REM        se compila su sombreador (conongnang b6f3f01292: 12,6 de 16 s de esperas eran esos).
+REM      - LICHII_NEW_PIPELINE_BUDGET: como mucho 8 ms por cuadro traduciendo sombreadores nuevos.
+REM      Memoria de texturas:
+REM      - LICHII_DESTROY_SHARE: las imagenes borradas se destruyen de a 1/8 por cuadro (no 3 GB de golpe).
+REM      - LICHII_SCENE_TRIM: al cambiar de region se sueltan las texturas de la anterior mientras carga.
+REM      - LICHII_DEAD_TARGETS: los render targets que el juego dejo de usar se borran antes (mercado).
+REM      - LICHII_ASTC_RAM_CACHE: el resultado de convertir cada textura ASTC queda en RAM (512 MB); si el
+REM        juego la vuelve a crear, se copia en vez de convertirla otra vez (idea de HeyListen).
+REM      - LICHII_ASTC_DEFER_US: el reparto de ASTC (item 26) por tiempo real de GPU medido (us por
+REM        cuadro) en vez de por cantidad; hasta medir la primera, sigue LICHII_ASTC_DEFER=2.
+REM      CPU:
+REM      - LICHII_TRANSLATION_CACHE: cache por hilo de direcciones de la GPU (conongnang 1c143b26a4).
+REM      Portadas pero apagadas aca (no aplican a la Claw o pueden empeorar; prenderlas para probar):
+REM      LICHII_LOAD_HOLD=1 (el primer cuadro de cada zona espera sus sombreadores: dibujo entero, pero
+REM      congela mientras compila), LICHII_OOT_PREFLUSH=1 (mas copias de GPU; ayuda si la CPU es el
+REM      limite), LICHII_TC_UPLOAD_STALE=1 (manchas blancas de niebla tras sesiones largas, mas subidas),
+REM      LICHII_TC_BIG_BUDGET=1 (placas de 10 GB o mas), LICHII_PRESENT_DROP=1 (sin frame gen),
+REM      LICHII_ROBUST_BUFFER2=1 (en AMD ya va solo).
+set "LICHII_ASYNC_TRANSLATE=1"
+set "LICHII_HELD_BUILD_INLINE=1"
+set "LICHII_WAIT_PRIORITIZE=1"
+set "LICHII_COLD_SKIP=1"
+set "LICHII_NEW_PIPELINE_BUDGET=1"
+set "LICHII_DESTROY_SHARE=1"
+set "LICHII_SCENE_TRIM=1"
+set "LICHII_DEAD_TARGETS=1"
+set "LICHII_ASTC_RAM_CACHE=1"
+set "LICHII_ASTC_DEFER_US=4000"
+set "LICHII_TRANSLATION_CACHE=1"
 REM 15) PRESETS DE OoT (24/11). Si LICHII_OOT_PRESET tiene valor, pisa escalador y escala de arriba:
 REM      calidad = FSR 4 a 1440x810 -> 1080p (el mas lindo; ~24-27 fps a bateria)
 REM      rapido  = FSR 4 a 960x540  -> 1080p (mas fps, FSR 4 disimula la baja resolucion)

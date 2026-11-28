@@ -2,6 +2,26 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (28/11, backlog completo)
+
+**Objetivo: todo el backlog de mejoras de otros forks portado (pedido de Pedro: "aplicá todo ya"), detrás de variables, con lo que aplica a la Claw prendido en PRUEBA-vars.bat (ítem 30).** Sigue todo lo de la versión anterior (TEX_SAME, HANDLE_TABLE_COUNT, ASTC_DEFER=2, preset calidad, LSFG x2).
+
+Portado de conongnang/Lichii (rama oot-amd-perf), prendido en la prueba:
+- `LICHII_ASYNC_TRANSLATE=1` ([ce43cb4c62](https://github.com/conongnang/Lichii/commit/ce43cb4c62)): sombreadores nuevos traducidos en un hilo de trabajo mientras su dibujo se saltea.
+- `LICHII_HELD_BUILD_INLINE=1` (18a5a8ea89, zortos293#321), `LICHII_WAIT_PRIORITIZE=1`, `LICHII_COLD_SKIP=1`, `LICHII_NEW_PIPELINE_BUDGET=1`, `LICHII_DESTROY_SHARE=1` ([b6f3f01292](https://github.com/conongnang/Lichii/commit/b6f3f01292)).
+- `LICHII_SCENE_TRIM=1`, `LICHII_DEAD_TARGETS=1` (resto de [604697d0b1](https://github.com/conongnang/Lichii/commit/604697d0b1)).
+- `LICHII_TRANSLATION_CACHE=1` (1c143b26a4).
+
+Portado, apagado en la prueba: `LICHII_LOAD_HOLD`, `LICHII_OOT_PREFLUSH` (c2c4659ff3), `LICHII_TC_BIG_BUDGET` (697d022f48), `LICHII_TC_UPLOAD_STALE` (35fad16c7a), `LICHII_PRESENT_DROP` (73b976f556), `LICHII_ROBUST_BUFFER2` (fd17892691; en AMD va solo). Para AMD van solos (no tocan la Claw): CCD con más L3 en Ryzen X3D (cf6c1ac54d), consultas de oclusión en el driver de AMD (29fd333435), mips desparejos de BC (b6f3f01292), varyings noperspective en mesh (085b7ddf0e). Arreglos chicos: límites de ASTC en los shaders de decodificación (51c7cf42d2), transform feedback (f21515eebc), TIC nulo (3cd33847c2), redondeo FRINT del JIT (Fritchii 2ef3934eea).
+
+Nuevo nuestro:
+- `LICHII_ASTC_RAM_CACHE=1` (idea de HeyListen 9282de40c2): capa en RAM (512 MB, `LICHII_ASTC_RAM_CACHE_MB`) del caché de ASTC ya convertido; sin `LICHII_ASTC_DISK_CACHE` no toca el disco. Log: `ASTC disk cache in 10 s: N hits (M from RAM ...)`.
+- `LICHII_ASTC_DEFER_US=4000`: el reparto de ASTC por tiempo de GPU medido con timestamps. Log: `LICHII_ASTC_DEFER_US: N ASTC transcodes timed, X ms per guest MiB`.
+
+Ya estaban (no hizo falta portar): tela/pelo bajo 60 fps y heap de texturas (`LICHII_OOT_TEX_GAP`), pacing de frame gen de CheezyEmu, conservar imágenes re-creadas (`LICHII_TC_THRASH_GUARD`), SPIRV inline globals (upstream), claves de atributos (nuestro CanonicalizeNative), blobs del driver de la misma sesión (upstream #2349), páginas calientes (`LICHII_HOT_PAGES`), escrituras sin OnCPUWrite (`LICHII_GUEST_FAST`).
+
+Qué probar: OoT, el recorrido de siempre, entrando a una zona que no visitaste en esta sesión; mirar tirones al entrar y fps. Si algo se rompe, poner en 0 las variables del ítem 30 de a una.
+
 ## Esta versión (28/11, mañana)
 
 **Objetivo: menos trabajo repetido con texturas (todos los juegos, OoT en especial) + upstream al día.** Sigue todo lo anterior: preset `calidad` (FSR 4, salida 1600x900), `LICHII_ASTC_DEFER=2` (texturas ASTC repartidas, 2 por cuadro), `LICHII_ASTC_ASYNC=0`, `LICHII_BUF_BATCH_PLAIN=1`, LSFG x2.
