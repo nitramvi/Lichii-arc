@@ -231,6 +231,7 @@ if /i "%LICHII_OOT_UPSCALER%"=="fsr4" set "LICHII_FSR4_PORT=1"
 REM 32) (29/11) Traza de GPU en Kokiri (36 ms por cuadro): la mascara de profundidad del escalado
 REM      (ocarina_depth_mask, modo 3 del bat principal) cuesta ~0,9 ms por cuadro. Modo 2 = sin ella (la
 REM      mascara de color sigue). Si aparecen estelas en lo que se mueve solo (agua, fuego, gente), volver a 3.
+REM      29/11: Pedro no vio estelas y gano 1-2 fps (39,3 ms vs 40,8): queda en 2.
 set "LICHII_OOT_AUTO_MASK_MODE=2"
 REM 33) (29/11) Traza con contador de cortes: la GPU queda ~8,5 ms por cuadro parada esperando trabajo, y
 REM      hay ~150 render passes por cuadro. 51 los corta la orden "esperar a la GPU" del juego (WFI). Con
