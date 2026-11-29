@@ -165,6 +165,17 @@ public:
         fragment_barrier.Defer(state.renderpass != VK_NULL_HANDLE);
     }
 
+    /// lichii-arc (LICHII_WFI_DEFER): a wait for idle inside a render pass keeps the pass. A later
+    /// draw that stores or samples a render target still ends it (the fragment barrier), and the
+    /// pass's end records the wait for idle's barrier after the attachment barrier.
+    void DeferWaitForIdle(VkPipelineStageFlags src_stages) {
+        JoinRecorders();
+        fragment_barrier.Defer(state.renderpass != VK_NULL_HANDLE);
+        if (state.renderpass != VK_NULL_HANDLE) {
+            deferred_wfi_stages |= src_stages;
+        }
+    }
+
     bool HasFragmentBarrier() const {
         JoinRecorders();
         return fragment_barrier.Pending();
@@ -564,6 +575,7 @@ private:
 
     std::unique_ptr<MasterSemaphore> master_semaphore;
     FragmentBarrierState fragment_barrier;
+    VkPipelineStageFlags deferred_wfi_stages{}; ///< LICHII_WFI_DEFER: recorded at the pass's end
     bool render_pass_has_stores{};
     bool compute_writes_pending{};
     bool graphics_pipeline_missing{};

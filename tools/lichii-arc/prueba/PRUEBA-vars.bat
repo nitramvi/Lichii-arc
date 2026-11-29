@@ -232,6 +232,11 @@ REM 32) (29/11) Traza de GPU en Kokiri (36 ms por cuadro): la mascara de profund
 REM      (ocarina_depth_mask, modo 3 del bat principal) cuesta ~0,9 ms por cuadro. Modo 2 = sin ella (la
 REM      mascara de color sigue). Si aparecen estelas en lo que se mueve solo (agua, fuego, gente), volver a 3.
 set "LICHII_OOT_AUTO_MASK_MODE=2"
+REM 33) (29/11) Traza con contador de cortes: la GPU queda ~8,5 ms por cuadro parada esperando trabajo, y
+REM      hay ~150 render passes por cuadro. 51 los corta la orden "esperar a la GPU" del juego (WFI). Con
+REM      LICHII_WFI_DEFER el pass sigue (como en Mac/MoltenVK) y la barrera se graba al cerrarlo.
+REM      Si aparece algo raro en la imagen (parpadeos, sombras o agua mal), poner 0.
+set "LICHII_WFI_DEFER=1"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4

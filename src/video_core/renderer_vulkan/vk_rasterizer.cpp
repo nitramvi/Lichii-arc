@@ -5132,6 +5132,18 @@ void RasterizerVulkan::WaitForIdle() {
         fence_manager.SignalOrdering();
         return;
     }
+    // lichii-arc: LICHII_WFI_DEFER=1 keeps the render pass on other drivers too (Intel Arc ended
+    // ~51 passes a frame here in Ocarina, each storing and reloading every tile of its targets);
+    // the barrier is recorded when the pass ends.
+    static const bool defer_wfi = [] {
+        const char* value = std::getenv("LICHII_WFI_DEFER");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (defer_wfi && scheduler.IsRenderPassActive()) {
+        scheduler.DeferWaitForIdle(flags);
+        fence_manager.SignalOrdering();
+        return;
+    }
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([flags](vk::CommandBuffer cmdbuf) {
         // Later work waits for the earlier work and sees its writes.
