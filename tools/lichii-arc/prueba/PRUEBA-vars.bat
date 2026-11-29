@@ -228,6 +228,10 @@ if /i "%LICHII_OOT_UPSCALER%"=="fsr3" set "EDEN_NX2_DLSS_REPLACEMENT=fsr"
 if /i "%LICHII_OOT_UPSCALER%"=="xess" set "EDEN_NX2_DLSS_REPLACEMENT=xess"
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" set "EDEN_NX2_DLSS_REPLACEMENT=fsr"
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" set "LICHII_FSR4_PORT=1"
+REM 32) (29/11) Traza de GPU en Kokiri (36 ms por cuadro): la mascara de profundidad del escalado
+REM      (ocarina_depth_mask, modo 3 del bat principal) cuesta ~0,9 ms por cuadro. Modo 2 = sin ella (la
+REM      mascara de color sigue). Si aparecen estelas en lo que se mueve solo (agua, fuego, gente), volver a 3.
+set "LICHII_OOT_AUTO_MASK_MODE=2"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4
