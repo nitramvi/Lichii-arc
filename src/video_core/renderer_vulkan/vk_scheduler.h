@@ -292,6 +292,7 @@ public:
         }
         if (uploads_pending) {
             // Pending uploads precede every other recorded command, including upload-buffer work.
+            CountUploadFlush(location.file_name(), location.line(), PendingUploadCopies());
             FlushUploads();
         }
         ++record_serial;
@@ -325,6 +326,10 @@ public:
     }
     /// Counts a flush skipped because nothing was recorded (GPU profile).
     static void CountSkippedFlush();
+    /// Counts an upload batch flushed by the record at file:line (GPU profile).
+    static void CountUploadFlush(const char* file, u32 line, u64 copies);
+    /// Copies in the pending upload batch.
+    [[nodiscard]] u64 PendingUploadCopies() const;
 
     /// Whether the recording thread submitted `tick` within 20 ms.
     [[nodiscard]] bool WaitForSubmission(u64 tick) const {

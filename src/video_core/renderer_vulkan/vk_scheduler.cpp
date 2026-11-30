@@ -12,6 +12,7 @@
 #include <string>
 #include <map>
 #include <mutex>
+#include <tuple>
 #include <thread>
 #include <utility>
 
@@ -60,6 +61,21 @@ void CountRenderPassEnd(const char* file, u32 line) {
     ++g_profile_ends[fmt::format("{}:{}", name, line)];
 }
 
+std::map<std::string, std::pair<u64, u64>> g_profile_upload_flushes; // site -> batches, copies
+
+/// lichii-arc: which record flushed the in-order upload batches (each batch = two barriers that
+/// drain the GPU), with EDEN_NX2_GPU_PROFILE=1.
+void CountUploadFlushImpl(const char* file, u32 line, u64 copies) {
+    std::string_view name{file};
+    if (const auto slash = name.find_last_of("/\\"); slash != std::string_view::npos) {
+        name.remove_prefix(slash + 1);
+    }
+    std::scoped_lock lock{g_profile_end_mutex};
+    auto& entry = g_profile_upload_flushes[fmt::format("{}:{}", name, line)];
+    ++entry.first;
+    entry.second += copies;
+}
+
 void ReportSubmitCounts() {
     const u64 now = VideoCommon::Nx2Profile::Now();
     u64 start = g_profile_window_start.load(std::memory_order_relaxed);
@@ -93,7 +109,33 @@ void ReportSubmitCounts() {
         LOG_INFO(Render_Vulkan, "Render pass ends {:.0f}/s at {}",
                  static_cast<double>(ends[i].first) / seconds, ends[i].second);
     }
+    std::vector<std::tuple<u64, u64, std::string>> flushes;
+    {
+        std::scoped_lock lock{g_profile_end_mutex};
+        for (const auto& [site, counts] : g_profile_upload_flushes) {
+            flushes.emplace_back(counts.first, counts.second, site);
+        }
+        g_profile_upload_flushes.clear();
+    }
+    std::sort(flushes.rbegin(), flushes.rend());
+    for (size_t i = 0; i < flushes.size() && i < 12; ++i) {
+        const auto& [batches, copies, site] = flushes[i];
+        LOG_INFO(Render_Vulkan, "Upload batches {:.0f}/s ({:.1f} copies each) flushed at {}",
+                 static_cast<double>(batches) / seconds,
+                 static_cast<double>(copies) / static_cast<double>((std::max)(batches, u64{1})),
+                 site);
+    }
 }
+}
+
+u64 Scheduler::PendingUploadCopies() const {
+    return upload_batch->copies.size();
+}
+
+void Scheduler::CountUploadFlush(const char* file, u32 line, u64 copies) {
+    if (VideoCommon::Nx2Profile::Enabled()) {
+        CountUploadFlushImpl(file, line, copies);
+    }
 }
 
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
