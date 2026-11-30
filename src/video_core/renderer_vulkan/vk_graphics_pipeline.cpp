@@ -1238,6 +1238,13 @@ bool GraphicsPipeline::ConfigureRender(const BackHalf& half,
             (scheduler.RenderPassHasStores() || texture_cache.SamplesRenderTarget(view_span))) {
             scheduler.RequestOutsideRenderPassOperationContext();
         }
+        // A wait for idle deferred in this pass (LICHII_WFI_DEFER) is recorded before a draw that
+        // writes storage: it may overwrite what the pass's earlier draws read (Eglantine
+        // 7a21d5c419, vertex explosions in Xenoblade Chronicles 2).
+        if (scheduler.HasDeferredWaitForIdle() &&
+            (writes_storage || maxwell3d->regs.transform_feedback_enabled != 0)) {
+            scheduler.RequestOutsideRenderPassOperationContext();
+        }
     }
     if (IsBuilt() && (!pipeline || build->Failed())) {
         return false;
@@ -1811,6 +1818,13 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed, std::optional<PreparedBind
             (scheduler.RenderPassHasStores() || texture_cache.SamplesRenderTarget(view_span))) {
             scheduler.RequestOutsideRenderPassOperationContext();
         }
+        // A wait for idle deferred in this pass (LICHII_WFI_DEFER) is recorded before a draw that
+        // writes storage: it may overwrite what the pass's earlier draws read (Eglantine
+        // 7a21d5c419, vertex explosions in Xenoblade Chronicles 2).
+        if (scheduler.HasDeferredWaitForIdle() &&
+            (writes_storage || maxwell3d->regs.transform_feedback_enabled != 0)) {
+            scheduler.RequestOutsideRenderPassOperationContext();
+        }
     }
     if (IsBuilt() && (!has_pipeline || build->Failed())) {
         return false;
@@ -2001,6 +2015,13 @@ bool GraphicsPipeline::ConfigureDelta(bool is_indexed, std::optional<PreparedBin
         CheckColorFeedbackLoop(view_span, configured_stages, fragment_entry);
         if (scheduler.HasFragmentBarrier() &&
             (scheduler.RenderPassHasStores() || texture_cache.SamplesRenderTarget(view_span))) {
+            scheduler.RequestOutsideRenderPassOperationContext();
+        }
+        // A wait for idle deferred in this pass (LICHII_WFI_DEFER) is recorded before a draw that
+        // writes storage: it may overwrite what the pass's earlier draws read (Eglantine
+        // 7a21d5c419, vertex explosions in Xenoblade Chronicles 2).
+        if (scheduler.HasDeferredWaitForIdle() &&
+            (writes_storage || maxwell3d->regs.transform_feedback_enabled != 0)) {
             scheduler.RequestOutsideRenderPassOperationContext();
         }
     }

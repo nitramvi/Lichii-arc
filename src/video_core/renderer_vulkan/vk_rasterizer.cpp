@@ -5157,7 +5157,9 @@ void RasterizerVulkan::WaitForIdle() {
         const char* value = std::getenv("LICHII_WFI_DEFER");
         return value != nullptr && value[0] == '1';
     }();
-    if (defer_wfi && scheduler.IsRenderPassActive()) {
+    // Only while no draw of the pass wrote storage or transform feedback (Eglantine 5bd8edc3ab).
+    if (defer_wfi && scheduler.IsRenderPassActive() && !scheduler.RenderPassHasStores() &&
+        maxwell3d != nullptr && maxwell3d->regs.transform_feedback_enabled == 0) {
         scheduler.DeferWaitForIdle(flags);
         fence_manager.SignalOrdering();
         return;
