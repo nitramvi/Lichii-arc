@@ -136,8 +136,27 @@ public:
         // loss), and RADV's wait would spin for 20 s per query.
         VkResult query_result = read();
         std::optional<std::chrono::steady_clock::time_point> passed_at;
+        const auto began = std::chrono::steady_clock::now();
         while (query_result == VK_NOT_READY) {
             scheduler.GetMasterSemaphore().Refresh();
+            // LICHII_OCCL_FLAG: a slot no host query ran in never becomes available, and a tick
+            // that is never submitted (emulation stopping) never passes: give up after 2 s with
+            // the slots visible instead of spinning forever (OoT on build 145 could not stop).
+            if (VideoCommon::OcclFlag::Mode() != VideoCommon::OcclFlag::Off &&
+                std::chrono::steady_clock::now() - began > std::chrono::seconds{2}) {
+                static std::atomic<u32> logged{};
+                if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+                    LOG_ERROR(Render_Vulkan,
+                              "LICHII_OCCL_FLAG: occlusion queries {}..{} of bank {} unavailable "
+                              "after 2 s (tick {} {}); taken as visible",
+                              start, start + size, index, written_tick,
+                              scheduler.IsFree(written_tick) ? "passed" : "not passed");
+                }
+                for (size_t i = start; i < start + size; ++i) {
+                    host_results[i] = 1;
+                }
+                return;
+            }
             if (!passed_at && scheduler.IsFree(written_tick)) {
                 passed_at = std::chrono::steady_clock::now();
             }
