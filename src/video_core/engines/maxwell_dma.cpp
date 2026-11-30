@@ -15,6 +15,7 @@
 #include "common/settings.h"
 #include "core/core.h"
 #include "video_core/engines/maxwell_3d.h"
+#include "video_core/lichii_dma_preserve.h"
 #include "video_core/engines/maxwell_dma.h"
 #include "video_core/guest_memory.h"
 #include "video_core/memory_manager.h"
@@ -252,6 +253,10 @@ void MaxwellDMA::Launch() {
                         tmp_write_buffer(memory_manager, regs.offset_in, regs.line_length_in,
                                          &read_buffer);
                     tmp_write_buffer.SetAddressAndSize(regs.offset_out, regs.line_length_in);
+                } else if (VideoCommon::DmaPreserve()) {
+                    // The accelerated copy wrote guest memory behind the shader cache's back.
+                    memory_manager.InvalidateRegion(regs.offset_out, regs.line_length_in,
+                                                    VideoCommon::CacheType::ShaderCache);
                 }
             }
         }

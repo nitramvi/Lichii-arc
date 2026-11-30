@@ -26,6 +26,7 @@
 #include "video_core/host1x/gpu_device_memory_manager.h"
 #include "video_core/query_cache/frame_trace.h"
 #include "video_core/query_cache/query_cache.h"
+#include "video_core/lichii_dma_preserve.h"
 #include "video_core/rasterizer_interface.h"
 #include "video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "video_core/renderer_vulkan/vk_compute_pass.h"
@@ -2316,6 +2317,23 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValue(VideoCommon::Lookup
 bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::LookupData object_1,
                                                               VideoCommon::LookupData object_2,
                                                               bool qc_dirty, bool equal_check) {
+    if (qc_dirty && VideoCommon::DmaPreserve()) {
+        // Query reports may still be pending in the query cache even when neither operand is
+        // marked as GPU-written in the buffer cache (Eglantine e723c9fa05).
+        EndHostConditionalRendering();
+        if (object_1.found_query) {
+            impl->rasterizer->FlushQueryResults(object_1.address, sizeof(u64));
+        }
+        if (object_2.found_query) {
+            impl->rasterizer->FlushQueryResults(object_2.address, sizeof(u64));
+        }
+        impl->rasterizer->FlushRegion(object_1.address, sizeof(u64),
+                                      VideoCommon::CacheType::BufferCache);
+        impl->rasterizer->FlushRegion(object_2.address, sizeof(u64),
+                                      VideoCommon::CacheType::BufferCache);
+        TraceConditionalRendering("pending-reports", false, object_1.address, object_2.address);
+        return false;
+    }
     if (!impl->device.IsExtConditionalRendering()) {
         TraceConditionalRendering("extension-unavailable", false, object_1.address, object_2.address);
         return false;
