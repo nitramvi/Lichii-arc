@@ -68,8 +68,26 @@ enum class ImageFlagBits : u32 {
     /// A render target its lookup created (Switch 2 titles); deleted early once it goes unused
     /// while the cache is over its minimum size (TextureCache::EvictDeadRenderTargets).
     TransientTarget = 1 << 27,
+    /// A large array over the dense limit that the allocator backed anyway (a unified-memory device
+    /// has nowhere else to put it): its layers are uploaded as they are written like the sparse
+    /// ones, where a full upload of it is over a gigabyte.
+    StreamedLayers = 1 << 28,
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
+
+/// A layer is found by its offset from the image's start, which an image the guest mapped in more
+/// than one piece does not have: its writes upload whole.
+[[nodiscard]] constexpr bool LayersByOffset(ImageFlagBits flags) noexcept {
+    return False(flags & ImageFlagBits::NonContiguous);
+}
+
+/// A large array the allocator admitted over the dense limit streams the layers it is written to,
+/// as the sparse ones do, unless the host holds it in a format the guest did not write.
+[[nodiscard]] constexpr bool UploadsAdmittedLayers(ImageFlagBits flags) noexcept {
+    constexpr ImageFlagBits excluded = ImageFlagBits::Converted | ImageFlagBits::Unbacked |
+                                       ImageFlagBits::Sparse | ImageFlagBits::Remapped;
+    return True(flags & ImageFlagBits::StreamedLayers) && False(flags & excluded);
+}
 
 struct ImageViewInfo;
 
