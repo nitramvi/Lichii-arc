@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <cstdlib>
 #include "core/game_settings.h"
 
 #include <algorithm>
@@ -139,6 +140,13 @@ void LoadOverrides(std::uint64_t program_id, const VideoCore::RendererBase& rend
             // "Skip CPU Inner Invalidation" those buffers keep stale data, the main pass writes NaN
             // there, and the bloom spreads it into large glows with black dots (#1418, #1739).
             Settings::values.keep_cpu_inner_invalidation = true;
+            break;
+        case TitleID::KirbyForgottenLandNs2e:
+            // LICHII_GAME_FIXES=1 (Orchid a159ed6eb2): without reactive flushing the game aborts
+            // with 2162-0001 on the Cutter Treasure Road right after the Item Grab hint clip.
+            if (const char* value = std::getenv("LICHII_GAME_FIXES"); value && value[0] == '1') {
+                Settings::values.force_reactive_flushing = true;
+            }
             break;
         default:
             break;
