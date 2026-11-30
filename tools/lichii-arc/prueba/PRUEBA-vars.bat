@@ -277,6 +277,35 @@ REM      cuadro, cada una con dos esperas de la GPU. Mas o menos la mitad las ce
 REM      necesitan (copias al principio del envio y copias sin barreras). LICHII_UPLOAD_COALESCE las
 REM      deja juntarse con la tanda abierta. Si aparece algo roto (geometria, texturas, agua), poner 0.
 set "LICHII_UPLOAD_COALESCE=1"
+REM 38) (30/11) Tanda de mejoras de los otros forks, para TODOS los juegos y cualquier GPU
+REM      (Intel, AMD, NVIDIA). Cada una con su variable: si algo se rompe, poner 0 la sospechosa.
+REM      LICHII_TEXDECODE_EXACT: colores ASTC exactos como en la consola (redondeo y sRGB), bloques
+REM      rotos en magenta como el hardware, y ETC2/EAC decodificados en placas que no los leen
+REM      (AMD). De Eglantine.
+set "LICHII_TEXDECODE_EXACT=1"
+REM      LICHII_DMA_PRESERVE: no perder lo que la GPU escribio al copiar memoria (shaders escritos
+REM      por copia, consultas pendientes, copias con filas al reves o por capas). De Eglantine.
+REM      Si OoT baja de fps (puede: resuelve mas consultas en vez de dibujar a ciegas), poner 0.
+set "LICHII_DMA_PRESERVE=1"
+REM      LICHII_SEMA_YIELD: juegos de Switch 1 esperan el semaforo como los de Switch 2 en vez de
+REM      seguir de largo. De Eglantine.
+set "LICHII_SEMA_YIELD=1"
+REM      LICHII_SHADER_FIXES: corrige negar/valor absoluto en conversiones float->entero de los
+REM      shaders. De Eglantine. (IMUL/IMAD/PRET ya estan siempre: antes hacian fallar el shader.)
+set "LICHII_SHADER_FIXES=1"
+REM      LICHII_GAME_FIXES: arreglos por juego. Hoy: Kirby Switch 2 Edition no se cuelga despues
+REM      del video de ayuda (Cutter Treasure Road). De Orchid.
+set "LICHII_GAME_FIXES=1"
+REM      LICHII_AUDIO_WATCHDOG: si se pierde el audio (auriculares, Bluetooth, cambio de salida),
+REM      lo reabre solo en un segundo, en vez de quedar mudo. De Orchid.
+set "LICHII_AUDIO_WATCHDOG=1"
+REM      LICHII_AMD_TASK_FALLBACK: en Radeon RX 7000/9000, los dibujos task/mesh por el camino de
+REM      compute (en HeyListen colgaban la GPU en el pasto de Kokiri). En la Claw no hace nada.
+set "LICHII_AMD_TASK_FALLBACK=1"
+REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
+REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
+REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.
+if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_LOW_POWER=1"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4
