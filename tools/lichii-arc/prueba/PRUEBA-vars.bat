@@ -238,6 +238,13 @@ REM      hay ~150 render passes por cuadro. 51 los corta la orden "esperar a la 
 REM      LICHII_WFI_DEFER el pass sigue (como en Mac/MoltenVK) y la barrera se graba al cerrarlo.
 REM      Si aparece algo raro en la imagen (parpadeos, sombras o agua mal), poner 0.
 set "LICHII_WFI_DEFER=1"
+REM 34) (30/11) Repaso de todos los forks juntos. Del upstream (zortos293) entro: FSR4/FSR3.1 ya no
+REM      reinician la historia cada vez que se mueve la camara (#2715, menos parpadeo al girar),
+REM      subidas a buferes reordenadas por defecto (#2652) y arreglos varios. De Eglantine: el WFI_DEFER
+REM      ahora corta igual si el pass escribe en memoria (seguridad) y LICHII_DEPTH_FEEDBACK_KEEP: cuando un
+REM      dibujo lee la profundidad que ningun dibujo del pass escribio (particulas, transparencias), el
+REM      pass sigue en vez de cortarse. Si aparecen sombras o niebla rara, poner 0.
+set "LICHII_DEPTH_FEEDBACK_KEEP=1"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4
