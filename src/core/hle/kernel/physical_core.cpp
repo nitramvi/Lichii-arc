@@ -11,6 +11,7 @@
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "common/thread.h"
+#include "common/lichii_low_power.h"
 #include "core/core.h"
 #include "core/debugger/debugger.h"
 #include "core/hle/kernel/k_process.h"
@@ -240,6 +241,9 @@ void PhysicalCore::Idle(KernelCore& kernel) {
         return text ? std::strtoll(text, nullptr, 10) : -1LL;
     }();
     long long spin_us = spin_setting;
+    if (spin_us < 0 && Common::LowPower()) {
+        spin_us = 0;
+    }
     if (spin_us < 0) {
 #ifdef __ANDROID__
         spin_us = 0;

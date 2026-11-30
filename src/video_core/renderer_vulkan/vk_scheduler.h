@@ -27,6 +27,7 @@
 #include "common/logging.h"
 #include "common/polyfill_thread.h"
 #include "common/settings.h"
+#include "common/lichii_low_power.h"
 #include "video_core/gpu_split.h"
 #include "video_core/renderer_vulkan/vk_buffer_arena.h"
 #include "video_core/renderer_vulkan/fragment_barrier_state.h"
@@ -413,7 +414,9 @@ public:
             auto now = std::chrono::steady_clock::now();
             if (const auto paced = frame_pacer.Next(now, target_fps, game_frame_presents)) {
                 const auto target_time = *paced;
-                constexpr auto spin_tail = std::chrono::milliseconds(1);
+                // LICHII_LOW_POWER: no polled last millisecond, the sleep ends where the OS wakes.
+                const auto spin_tail = Common::LowPower() ? std::chrono::milliseconds(0)
+                                                          : std::chrono::milliseconds(1);
                 auto sleep_time = target_time - now;
                 if (trace) {
                     trace_requested_ms =

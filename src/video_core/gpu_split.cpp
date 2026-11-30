@@ -29,6 +29,7 @@
 #include "common/settings.h"
 #include "common/thread.h"
 #include "core/core.h"
+#include "common/lichii_low_power.h"
 #include "video_core/engines/engine_interface.h"
 #include "video_core/engines/maxwell_3d.h"
 #include "video_core/gpu_split.h"
@@ -220,6 +221,8 @@ void GpuSplit::MaybeStart(Core::System& system_) {
         const char* const spin = std::getenv("EDEN_NX2_RENDER_SPIN_US");
         const auto spin_time = spin != nullptr
                                    ? std::chrono::microseconds{std::strtoul(spin, nullptr, 10)}
+                               : Common::LowPower()
+                                   ? std::chrono::microseconds{0}
                                    : std::chrono::duration_cast<std::chrono::microseconds>(
                                          Nx2RenderFollower::DefaultSpin);
         render_overlap_entries = 0;
@@ -527,7 +530,7 @@ void GpuSplit::WaitForSpace(size_t words) {
             Nx2Profile::AddDrain(DrainSite::RingFull, start);
             return;
         }
-        if (spins < 4096) {
+        if (spins < Common::SpinLimit(4096)) {
             Pause();
         } else {
             SleepForBack(target);
@@ -583,7 +586,7 @@ void GpuSplit::Drain(DrainSite site) {
                 RequestIdleHook();
                 hook_asked = true;
             }
-            if (spins < 16384) {
+            if (spins < Common::SpinLimit(16384)) {
                 Pause();
             } else {
                 SleepForBack(write_position, true, on_engine);
@@ -1018,7 +1021,7 @@ bool GpuSplit::ReachedOnEngine(u64 target, std::memory_order order) const {
 }
 
 void GpuSplit::Backoff(u32 spins, u64 target, bool on_engine) {
-    if (spins < 16384) {
+    if (spins < Common::SpinLimit(16384)) {
         Pause();
         return;
     }
@@ -1714,7 +1717,7 @@ void GpuSplit::BackLoop(std::stop_token stop_token) {
             const auto spin_start = g_acquire_counting ? std::chrono::steady_clock::now()
                                                        : std::chrono::steady_clock::time_point{};
             // The front usually sends more within microseconds: spin briefly before sleeping.
-            for (u32 spins = 0; spins < 8192 && available == read_position &&
+            for (u32 spins = 0; spins < Common::SpinLimit(8192) && available == read_position &&
                                 !hook_requested.load(std::memory_order_relaxed);
                  ++spins) {
                 Pause();

@@ -23,6 +23,7 @@
 #include "common/thread.h"
 #include "core/core.h"
 #include "core/memory.h"
+#include "common/lichii_low_power.h"
 #include "video_core/nx2_profile.h"
 #include "video_core/dma_pusher.h"
 #include "video_core/command_fetch_order.h"
@@ -190,7 +191,7 @@ public:
             if (done >= number) {
                 return;
             }
-            if (spins < 4096) {
+            if (spins < Common::SpinLimit(4096)) {
                 CopierPause();
             } else {
                 completed.wait(done, std::memory_order_acquire);
@@ -215,7 +216,7 @@ private:
         u64 done = 0;
         while (!token.stop_requested()) {
             u64 available = published.load(std::memory_order_acquire);
-            for (u32 spins = 0; available == done && spins < 2048; ++spins) {
+            for (u32 spins = 0; available == done && spins < Common::SpinLimit(2048); ++spins) {
                 CopierPause();
                 available = published.load(std::memory_order_acquire);
             }
