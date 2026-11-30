@@ -115,7 +115,8 @@ REM 23) (25/11 tarde) SALIDA DEL ESCALADOR MAS CHICA: FSR 4 / XeSS / FSR 3.1 rec
 REM      fraccion del destino del juego (0.833 = 1600x900 en vez de 1920x1080) y el pase de
 REM      escritura lo estira con bilineal. FSR 4 cuesta ~7 ms por cuadro a 1080p en la Claw y
 REM      baja con los pixeles de salida (~30 %% menos a 1600x900). Si se ve muy blando: 0 (apagado).
-set "LICHII_OOT_UPSCALE_OUT=0.833"
+REM      30/11 noche (punto 2 del plan, pedido de Pedro): FSR 4 a 1080p completo (0 = apagado).
+set "LICHII_OOT_UPSCALE_OUT=0"
 REM 25) (25/11) TEXTURAS ASTC EN SEGUNDO PLANO: en vez de convertirlas en la GPU en el cuadro que las usa
 REM      (congelones al entrar por primera vez a una zona), se decodifican en hilos del procesador y aparecen
 REM      unos cuadros despues. Para volver al modo anterior: 0.
@@ -256,6 +257,13 @@ REM        al 75% deberia bajar ~0,5-1 ms. Si los cuadros generados se ven peor,
 set "EDEN_NX2_ASTC_FUSED=1"
 set "EDEN_NX2_LAYER_UPLOAD_MIB=32"
 powershell -NoProfile -Command "$f='user\config\qt-config.ini'; (Get-Content $f) -replace '^frame_gen_flow_scale_auto\\default=.*','frame_gen_flow_scale_auto\default=false' -replace '^frame_gen_flow_scale_auto=.*','frame_gen_flow_scale_auto=false' -replace '^frame_gen_flow_scale\\default=.*','frame_gen_flow_scale\default=false' -replace '^frame_gen_flow_scale=.*','frame_gen_flow_scale=75' | Set-Content $f"
+REM 36) (30/11 noche) Punto 3 del plan: OCCLUSION FLAGS (port de Fritchii). OoT hace cientos de
+REM      dibujos por cuadro solo para preguntar "se ve algo de esto?" (soles, luces, objetos tapados).
+REM      Cada uno usaba una consulta de la GPU; ahora los que no pintan nada escriben una marca en
+REM      memoria y la respuesta sale de ahi, sin consulta. 1 = prendido, 2 = verificar (las consultas
+REM      siguen mandando y el log cuenta si la marca coincide), 0 = apagado.
+REM      Si algo desaparece o titila (lens flare del sol, objetos lejanos), poner 0.
+set "LICHII_OCCL_FLAG=1"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4

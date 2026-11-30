@@ -146,6 +146,14 @@ public:
     /// key_unchanged: no register the key reads changed since this cache's last lookup, which
     /// the caller made (EDEN_NX2_RENDER_UNLEND_FAST_DELTA).
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(bool key_unchanged = false);
+
+    /// LICHII_OCCL_FLAG (lichii_occl_flag.h; right after the draw's pipeline is known): for a
+    /// counted draw that writes no colour and whose pixel program can change nothing,
+    /// `pipeline`'s flag variant once made and built; else `pipeline`. A flag variant passed in
+    /// is first turned back into its own pipeline.
+    [[nodiscard]] GraphicsPipeline* OcclFlagPipeline(GraphicsPipeline* pipeline,
+                                                     const Tegra::Engines::Maxwell3D::Regs& regs,
+                                                     bool allow_make);
     [[nodiscard]] u64 GraphicsLookups() const noexcept {
         return graphics_lookups;
     }
@@ -203,6 +211,10 @@ public:
 
 private:
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipelineSlowPath();
+    /// LICHII_OCCL_FLAG: full's flag variant, translated now (one a frame) from the draw's
+    /// environments; null when not available yet.
+    GraphicsPipeline* FindOrMakeOcclFlag(GraphicsPipeline& full);
+    u64 occl_made_frame{~u64{0}};
 
     [[nodiscard]] bool SkipPendingMeshDraw() const;
 
