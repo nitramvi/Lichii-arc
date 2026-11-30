@@ -649,6 +649,11 @@ private:
 
     std::filesystem::path vulkan_pipeline_cache_filename;
     vk::PipelineCache vulkan_pipeline_cache;
+    /// LICHII_OCCL_FLAG's pipeline variants build into this session-only cache: in the persistent
+    /// one they marked a multi-gigabyte Intel cache changed, and its rewrite at exit took longer
+    /// than the frontend waits for the emulation thread.
+    vk::PipelineCache occl_flag_pipeline_cache;
+    std::once_flag occl_flag_pipeline_cache_once;
     /// lichii-arc: size of the Vulkan pipeline cache as last read from or written to disk
     /// (LICHII_BIG_PIPELINE_CACHE=1 skips a session-end write of an unchanged cache).
     std::atomic<size_t> vulkan_cache_bytes_on_disk{};

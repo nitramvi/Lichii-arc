@@ -6188,8 +6188,20 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             mapped_pointers[index] = envs[mapped_env++]->MappedStoragePointerKeys();
         }
     }
+    if (t_occl_flag_build) {
+        std::call_once(occl_flag_pipeline_cache_once, [this] {
+            occl_flag_pipeline_cache = device.GetLogical().CreatePipelineCache({
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+                .pNext = nullptr,
+                .flags = 0,
+                .initialDataSize = 0,
+                .pInitialData = nullptr,
+            });
+        });
+    }
     auto pipeline = std::make_unique<GraphicsPipeline>(
-        scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache,
+        scheduler, buffer_cache, texture_cache,
+        t_occl_flag_build ? occl_flag_pipeline_cache : vulkan_pipeline_cache,
         t_occl_flag_build ? nullptr : pipeline_binaries.get(),
         libraries_only ? nullptr : &shader_notify, device, descriptor_pool,
         guest_descriptor_queue, descriptor_buffer_ring, build_queue,
@@ -7219,9 +7231,25 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
                          cache_size >> 20);
                 return true;
             }
+            // One driver call copies the whole cache out (9 s for Intel's 7 GB cache of Ocarina
+            // of Time): a shutdown waiting on it is told every half second that it still moves.
+            std::jthread heartbeat([](std::stop_token stop) {
+                std::mutex mutex;
+                std::condition_variable_any wake;
+                std::unique_lock lock{mutex};
+                while (!wake.wait_for(lock, stop, std::chrono::milliseconds{500},
+                                      [] { return false; })) {
+                    if (stop.stop_requested()) {
+                        break;
+                    }
+                    Common::NoteShutdownProgress();
+                }
+            });
             const VkResult result = TryReadVulkanPipelineCacheData(
                 [&](size_t* size, void* data) { pipeline_cache.Read(size, data); }, cache_size,
                 cache_data);
+            heartbeat.request_stop();
+            heartbeat.join();
             if (result == VK_ERROR_OUT_OF_HOST_MEMORY) {
                 discard_temporary();
                 return false;
