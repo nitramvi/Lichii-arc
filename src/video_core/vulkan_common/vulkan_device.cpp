@@ -2665,8 +2665,23 @@ void Device::RemoveUnsuitableExtensions() {
         ((mesh_driver == VK_DRIVER_ID_AMD_PROPRIETARY ||
           mesh_driver == VK_DRIVER_ID_AMD_OPEN_SOURCE) &&
          !dot_product.integerDotProduct4x8BitPackedMixedSignednessAccelerated);
+    // LICHII_AMD_TASK_FALLBACK=1 (HeyListen 3b2460ee50): RDNA3 and RDNA4 too. In HeyListen the task
+    // stage of Ocarina of Time's Kokiri grass stopped an RX 7800 XT and an RX 9070 XT minutes into
+    // a new game on AMD's driver and on RADV; on the compute path they played.
+    const bool amd_mesh_driver = mesh_driver == VK_DRIVER_ID_MESA_RADV ||
+                                 mesh_driver == VK_DRIVER_ID_AMD_PROPRIETARY ||
+                                 mesh_driver == VK_DRIVER_ID_AMD_OPEN_SOURCE;
+    const bool newer_amd_fallback = amd_mesh_driver && !rdna2_mesh && [] {
+        const char* value = std::getenv("LICHII_AMD_TASK_FALLBACK");
+        return value != nullptr && value[0] == '1';
+    }();
     const Settings::MeshShaderMode mesh_mode = Settings::values.mesh_shaders.GetValue();
-    if (extensions.mesh_shader && mesh_mode == Settings::MeshShaderMode::Compute) {
+    if (extensions.mesh_shader && newer_amd_fallback &&
+        mesh_mode != Settings::MeshShaderMode::Native) {
+        LOG_INFO(Render_Vulkan, "LICHII_AMD_TASK_FALLBACK: AMD RDNA3/4 task/mesh draws use the "
+                                "compute fallback");
+        extensions.mesh_shader = false;
+    } else if (extensions.mesh_shader && mesh_mode == Settings::MeshShaderMode::Compute) {
         LOG_INFO(Render_Vulkan, "Mesh Shaders setting: task/mesh draws use the compute fallback");
         extensions.mesh_shader = false;
     } else if (extensions.mesh_shader && rdna2_mesh) {
