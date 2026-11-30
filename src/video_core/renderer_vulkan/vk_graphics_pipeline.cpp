@@ -25,6 +25,7 @@
 #include "common/bit_field.h"
 #include "common/cityhash.h"
 #include "common/zstd_compression.h"
+#include "video_core/renderer_vulkan/fast_graphics_pipeline.h"
 #include "video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "video_core/renderer_vulkan/pipeline_statistics.h"
 #include "video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -474,6 +475,7 @@ GraphicsPipeline::GraphicsPipeline(
     const Device& device_, DescriptorPool& descriptor_pool,
     GuestDescriptorQueue& guest_descriptor_queue_, DescriptorBufferRing& descriptor_buffer_ring_,
     const PipelineBuildQueue& build_queue,
+    [[maybe_unused]] Common::ThreadWorker* fragment_workers,
     PipelineStatistics* pipeline_statistics, RenderPassCache& render_pass_cache,
     const GraphicsPipelineCacheKey& key_, std::array<std::vector<u32>, NUM_STAGES> stages,
     const std::array<const Shader::Info*, NUM_STAGES>& infos, EmitStagesFunc emit_stages,
@@ -777,6 +779,8 @@ GraphicsPipeline::GraphicsPipeline(
         }
         VideoCore::ShaderNotify& notify;
     };
+    // lichii-arc: upstream's NVIDIA fast-linked vertex/fragment build (#2359, fragment_workers)
+    // is not used: this tree builds through its own library path (EDEN_NX2_GPL).
     auto func{[this, &render_pass_cache, pipeline_statistics,
                 complete = shader_notify ? std::make_shared<CompleteOnRelease>(*shader_notify)
                                          : nullptr,
@@ -1190,6 +1194,7 @@ bool GraphicsPipeline::ConfigureRender(const BackHalf& half,
         Profile::Scope scope{Profile::Zone::FillImageViews};
         texture_cache.FillImageViews(std::span(views.data(), views.size()), false, unlend_images);
     }
+    const u64 bound_view_serial = texture_cache.ImageViewRemovalSerial();
     {
         Profile::Scope scope{Profile::Zone::DescriptorAcquire};
         guest_descriptor_queue.Acquire(scheduler, num_descriptor_entries, uses_descriptor_buffer);
@@ -1227,7 +1232,7 @@ bool GraphicsPipeline::ConfigureRender(const BackHalf& half,
         Profile::Scope scope{Profile::Zone::RenderTargets};
         texture_cache.UpdateRenderTargets(false);
         const std::span<const VideoCommon::ImageViewInOut> view_span{views.data(), views.size()};
-        texture_cache.CheckFeedbackLoop(view_span);
+        texture_cache.CheckFeedbackLoop(view_span, bound_view_serial);
         CheckColorFeedbackLoop(view_span, stages_present, fragment_entry);
         if (scheduler.HasFragmentBarrier() &&
             (scheduler.RenderPassHasStores() || texture_cache.SamplesRenderTarget(view_span))) {
@@ -1575,6 +1580,7 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed, std::optional<PreparedBind
         }
         ReportTextureMemo();
     }
+    const u64 bound_view_serial = texture_cache.ImageViewRemovalSerial();
     if (RecordingSampledTextures() || DrawReuseProbeEnabled()) {
         sampled_images.clear();
         size_t view_index{};
@@ -1799,7 +1805,7 @@ bool GraphicsPipeline::ConfigureImpl(bool is_indexed, std::optional<PreparedBind
         Profile::Scope scope{Profile::Zone::RenderTargets};
         texture_cache.UpdateRenderTargets(false);
         const std::span<const VideoCommon::ImageViewInOut> view_span{views.data(), views.size()};
-        texture_cache.CheckFeedbackLoop(view_span);
+        texture_cache.CheckFeedbackLoop(view_span, bound_view_serial);
         CheckColorFeedbackLoop(view_span, Spec::enabled_stages, fragment_entry);
         if (scheduler.HasFragmentBarrier() &&
             (scheduler.RenderPassHasStores() || texture_cache.SamplesRenderTarget(view_span))) {
@@ -1865,6 +1871,7 @@ bool GraphicsPipeline::ComputedHandlesChanged() const {
 
 bool GraphicsPipeline::ConfigureDelta(bool is_indexed, std::optional<PreparedBinding>* deferred) {
     namespace Profile = VideoCommon::Nx2Profile;
+    const u64 bound_view_serial = texture_cache.ImageViewRemovalSerial();
     // ConfigureImpl without reading handles and resolving image views, samplers and texture
     // buffers: the buffers are resolved, synchronized and bound as it does.
     buffer_cache.SetUniformBuffersState(enabled_uniform_buffer_masks, &uniform_buffer_sizes);
@@ -1990,7 +1997,7 @@ bool GraphicsPipeline::ConfigureDelta(bool is_indexed, std::optional<PreparedBin
         Profile::Scope scope{Profile::Zone::RenderTargets};
         texture_cache.UpdateRenderTargets(false);
         const std::span<const VideoCommon::ImageViewInOut> view_span{delta_views};
-        texture_cache.CheckFeedbackLoop(view_span);
+        texture_cache.CheckFeedbackLoop(view_span, bound_view_serial);
         CheckColorFeedbackLoop(view_span, configured_stages, fragment_entry);
         if (scheduler.HasFragmentBarrier() &&
             (scheduler.RenderPassHasStores() || texture_cache.SamplesRenderTarget(view_span))) {
@@ -2079,6 +2086,10 @@ bool GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                                      const RenderAreaPushConstant& render_area,
                                      std::optional<PreparedBinding>* deferred) {
     if (guest_descriptor_queue.HasRejectedTexelBuffer()) {
+        return false;
+    }
+    if (const Framebuffer* const framebuffer = texture_cache.GetFramebuffer();
+        framebuffer && framebuffer->MissesAttachment()) {
         return false;
     }
     if (guest_descriptor_queue.UpdateCount() != num_descriptor_entries) {
@@ -2254,6 +2265,9 @@ bool GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     const u64 render_pass = deferred != nullptr ? scheduler.RenderPassSerial() : 0;
     scheduler.RequestRenderpass(texture_cache.GetFramebuffer());
+    // The render target update above can finish a tick, so the views this draw binds are stamped
+    // for the tick it records in.
+    guest_descriptor_queue.RestampTexelViews(buffer_cache.runtime.Arena().Now());
     const bool can_defer = deferred != nullptr && IsBuilt() && !Failed() && !IsMeshPipeline() &&
                            !writes_storage && scheduler.RenderPassSerial() == render_pass &&
                            scheduler.BoundGraphicsPipeline() == this &&
@@ -2852,7 +2866,8 @@ vk::Pipeline GraphicsPipeline::MakePipeline(VkRenderPass render_pass, bool fast,
         // Their binaries are stored under the graphics key, one key per program
         const auto make_compute = [&](VkShaderModule module, VkPipelineLayout layout,
                                       const Shader::Info* info, u64 program) {
-            const bool uses_warp_ops{info && (info->uses_subgroup_vote ||
+            const bool uses_warp_ops{info && (info->orders_warp_shared_memory ||
+                                              info->uses_subgroup_vote ||
                                               info->uses_subgroup_invocation_id ||
                                               info->uses_subgroup_shuffles ||
                                               info->uses_subgroup_mask ||
@@ -2919,7 +2934,8 @@ vk::Pipeline GraphicsPipeline::MakePipeline(VkRenderPass render_pass, bool fast,
                 : StageFlag(info, MaxwellToVK::ShaderStage(Shader::StageFromIndex(stage)))};
         // Votes, ballots and shuffles span the guest's 32-thread warp. A driver free to pick a
         // narrower subgroup (Intel runs mesh shaders SIMD16) splits the warp and breaks them.
-        const bool uses_warp_ops = info.demoted_conditional_barrier || info.uses_subgroup_vote ||
+        const bool uses_warp_ops = info.demoted_conditional_barrier ||
+                                   info.orders_warp_shared_memory || info.uses_subgroup_vote ||
                                    info.uses_subgroup_invocation_id ||
                                    info.uses_subgroup_shuffles || info.uses_subgroup_mask;
         const bool force_warp_size = !emulated_vertex && uses_warp_ops && device.IsExtSubgroupSizeControlSupported() &&

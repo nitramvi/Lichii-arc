@@ -78,6 +78,7 @@
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "common/game_file_trace.h"
 #include "video_core/shader_provenance.h"
+#include "video_core/renderer_vulkan/vk_pipeline_cache_data.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache_records.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_cache_v2.h"
@@ -2006,9 +2007,13 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::TranslateCachedGraphics(
         incomplete = true;
         return nullptr;
     }
-    incomplete = !pipeline && std::ranges::any_of(envs, [this](const FileEnvironment& env) {
-        return env.LacksRecordedValue(host_info.EnvironmentReadProperties());
+    const u32 read_properties = host_info.EnvironmentReadProperties();
+    incomplete = std::ranges::any_of(envs, [read_properties](const FileEnvironment& env) {
+        return env.LacksRecordedValue(read_properties);
     });
+    if (incomplete) {
+        return nullptr;
+    }
     return pipeline;
 }
 
@@ -2102,7 +2107,8 @@ void PipelineCache::LoadPipelinesV2(u64 title_id,
         }
         cache_v2->AddProgram(record.key, *stamp);
         if (*stamp != CacheV2::LoweringStamp()) {
-            if (auto program = CacheV2::DecodeProgram(record.payload)) {
+            if (auto program = CacheV2::DecodeProgram(record.payload);
+                program && CacheV2::ProgramKey(*program) == record.key) {
                 stale_programs.push_back(std::move(*program));
             }
         }
@@ -2148,6 +2154,10 @@ void PipelineCache::LoadPipelinesV2(u64 title_id,
             }
             for (const auto& [hash, relinked] : revalidated.relinked) {
                 cache_v2->RecordProgram(relinked.program);
+            }
+            for (const u64 key : revalidated.superseded_program_keys) {
+                cache_v2->Writer().Append(RecordKind::Tombstone, key,
+                                          CacheV2::TombstonePayload(RecordKind::Program));
             }
             LOG_INFO(Render_Vulkan,
                      "Shader cache v2: {} programs of another build lowered again, {} to other "
@@ -3997,7 +4007,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreatePrecompiledGraphicsPipeli
         auto pipeline = std::make_unique<GraphicsPipeline>(
             scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, pipeline_binaries.get(),
             &shader_notify, device, descriptor_pool, guest_descriptor_queue, descriptor_buffer_ring,
-            BuildQueue(true), nullptr, render_pass_cache, graphics_key,
+            BuildQueue(true), nullptr, nullptr, render_pass_cache, graphics_key,
             std::array<std::vector<u32>, Maxwell::MaxShaderStage>{}, info_ptrs,
             std::move(build_kept), std::nullopt);
         pipeline->MarkPrecompiled();
@@ -4044,7 +4054,8 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreatePrecompiledGraphicsPipeli
     auto pipeline = std::make_unique<GraphicsPipeline>(
         scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, pipeline_binaries.get(),
         &shader_notify, device, descriptor_pool, guest_descriptor_queue, descriptor_buffer_ring,
-        BuildQueue(true, PrecompiledTranslationBytes), nullptr, render_pass_cache, graphics_key,
+        BuildQueue(true, PrecompiledTranslationBytes), nullptr, nullptr, render_pass_cache,
+            graphics_key,
         std::array<std::vector<u32>, Maxwell::MaxShaderStage>{}, info_ptrs,
         std::move(emit_stages), std::nullopt);
     pipeline->MarkPrecompiled();
@@ -4868,6 +4879,24 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) {
         pipeline->Prioritize();
         return pipeline;
     }
+    if (SkipPendingMeshDraw()) {
+        LogSkippedPipelineLookup(true);
+        return nullptr;
+    }
+    {
+        // Native mesh draws may be skipped like the others unless that loses data for good
+        // (upstream #2565, port of Quickkill0/Lichii ec83e5ff46).
+        const auto& regs = maxwell3d->regs;
+        if (maxwell3d->GetNativeMacroEngine().native_turing && regs.IsMeshEnabled() &&
+            NativeMode() != NativePendingMode::Wait) {
+            const bool emulated_mesh = pipeline->IsEmulatedMesh();
+            const bool writes_storage = pipeline->WritesStorage();
+            const bool counts_samples = regs.zpass_pixel_count_enable != 0;
+            if (!NativeMeshAllowsSkip(emulated_mesh, writes_storage, counts_samples)) {
+                return pipeline;
+            }
+        }
+    }
     // EDEN_NX2_ASYNC_DISCARD=1: skip native draws whose pipeline is still building instead of
     // waiting for it (experimental; the draw may be missing for a frame or more).
     /// Reads EDEN_NX2_ASYNC_DISCARD once and logs when it is on.
@@ -4954,7 +4983,6 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) {
                    regs.color_mask[regs.color_mask_common ? 0 : rt_index].raw != 0;
         };
         depth_tested = regs.zeta_enable != 0 && regs.depth_test_enable != 0 &&
-                       !regs.IsMeshEnabled() &&
                        ColorWritesHaveHistory(
                            std::min<u32>(regs.rt_control.count,
                                          static_cast<u32>(Maxwell::NumRenderTargets)),
@@ -5040,9 +5068,8 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) {
         }
         }
     }
-    const bool skip_mesh = SkipPendingMeshDraw();
-    if (discard || skip_mesh) {
-        LogSkippedPipelineLookup(skip_mesh);
+    if (discard) {
+        LogSkippedPipelineLookup(maxwell3d->regs.IsMeshEnabled());
         return nullptr;
     }
     if (WaitPrioritize()) {
@@ -5356,7 +5383,8 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::RebuildGraphicsPipeline(KeptGra
     auto pipeline = std::make_unique<GraphicsPipeline>(
         scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, pipeline_binaries.get(),
         &shader_notify, device, descriptor_pool, guest_descriptor_queue, descriptor_buffer_ring,
-        BuildQueue(true, bytes), nullptr, render_pass_cache, graphics_key,
+        BuildQueue(true, bytes), fragment_library_workers.get(), nullptr, render_pass_cache,
+        graphics_key,
         std::array<std::vector<u32>, Maxwell::MaxShaderStage>{}, infos, std::move(emit),
         std::move(kept.mesh_emulation),
         GraphicsPipeline::LibraryParams{
@@ -5999,9 +6027,10 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     auto pipeline = std::make_unique<GraphicsPipeline>(
         scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, pipeline_binaries.get(),
         libraries_only ? nullptr : &shader_notify, device, descriptor_pool,
-        guest_descriptor_queue, descriptor_buffer_ring, build_queue, statistics,
-        render_pass_cache, key, std::move(stage_spirv), infos, std::move(emit_stages),
-        std::move(mesh_emulation), library_params);
+        guest_descriptor_queue, descriptor_buffer_ring, build_queue,
+        fragment_library_workers.get(), statistics, render_pass_cache, key,
+        std::move(stage_spirv), infos, std::move(emit_stages), std::move(mesh_emulation),
+        library_params);
     pipeline->SetSourceWords(source_words);
     pipeline->SetMappedPointers(std::move(mapped_pointers));
     return pipeline;
@@ -6990,6 +7019,12 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
     }
     const auto write_begin_outer = std::chrono::steady_clock::now();
     size_t cache_size_written = 0;
+    const auto discard_temporary = [&] {
+        file.exceptions(std::ios::goodbit);
+        file.close();
+        std::error_code remove_error;
+        std::filesystem::remove(temporary, remove_error);
+    };
     try {
         file.exceptions(std::ifstream::failbit);
         file.write(VULKAN_CACHE_MAGIC_NUMBER.data(), VULKAN_CACHE_MAGIC_NUMBER.size())
@@ -7018,8 +7053,13 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
                          cache_size >> 20);
                 return true;
             }
-            cache_data.resize(cache_size);
-            pipeline_cache.Read(&cache_size, cache_data.data());
+            const VkResult result = TryReadVulkanPipelineCacheData(
+                [&](size_t* size, void* data) { pipeline_cache.Read(size, data); }, cache_size,
+                cache_data);
+            if (result == VK_ERROR_OUT_OF_HOST_MEMORY) {
+                discard_temporary();
+                return false;
+            }
         }
         Common::NoteShutdownProgress();
         // In pieces: a cache of tens of thousands of pipelines is gigabytes, and a shutdown
@@ -7035,10 +7075,7 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
     } catch (const std::ios_base::failure& e) {
         // The cache stays as it was: only the file being written goes.
         LOG_ERROR(Common_Filesystem, "{}", e.what());
-        file.exceptions(std::ios::goodbit);
-        file.close();
-        std::error_code remove_error;
-        std::filesystem::remove(temporary, remove_error);
+        discard_temporary();
         return false;
     }
     std::error_code error;
