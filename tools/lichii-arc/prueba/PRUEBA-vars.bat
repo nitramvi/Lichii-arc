@@ -224,6 +224,14 @@ if /i "%LICHII_OOT_PRESET%"=="consola" set "LICHII_OOT_UPSCALER=native"
 if /i "%LICHII_OOT_PRESET%"=="consola" set "LICHII_OOT_RENDER_SCALE=performance"
 if /i "%LICHII_OOT_PRESET%"=="dibujo" set "LICHII_OOT_UPSCALER=xess"
 if /i "%LICHII_OOT_PRESET%"=="dibujo" set "LICHII_OOT_RENDER_SCALE=ultra"
+REM      xess   = XeSS a 1440x810 -> 1080p (misma resolucion que calidad, para comparar velocidad)
+REM      ahorro = FSR 4 a 960x540 -> 1600x900 (modo IA / menos potencia: lo que mas baja es el costo
+REM               de FSR 4; los dibujos del juego casi no bajan con la resolucion)
+if /i "%LICHII_OOT_PRESET%"=="xess" set "LICHII_OOT_UPSCALER=xess"
+if /i "%LICHII_OOT_PRESET%"=="xess" set "LICHII_OOT_RENDER_SCALE=performance"
+if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_OOT_UPSCALER=fsr4"
+if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_OOT_RENDER_SCALE=ultra"
+if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_OOT_UPSCALE_OUT=0.833"
 if /i "%LICHII_OOT_UPSCALER%"=="native" set "EDEN_NX2_DLSS_REPLACEMENT=native"
 if /i "%LICHII_OOT_UPSCALER%"=="fsr3" set "EDEN_NX2_DLSS_REPLACEMENT=fsr"
 if /i "%LICHII_OOT_UPSCALER%"=="xess" set "EDEN_NX2_DLSS_REPLACEMENT=xess"
