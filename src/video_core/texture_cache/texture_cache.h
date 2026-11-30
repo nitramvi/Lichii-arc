@@ -4365,7 +4365,10 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
 
     // OpenGL has no deferred upload staging and uploads the whole volume at once.
     if constexpr (requires { runtime.CurrentTick(); }) {
+        // LICHII_DMA_PRESERVE: frame-budgeted unswizzling can leave the first draw sampling an
+        // empty volume, so accurate GPU mode uploads it at once (Eglantine 91304ea6ae).
         if (Settings::values.gpu_unswizzle_enabled.GetValue() &&
+            !(VideoCommon::DmaPreserve() && Settings::IsGPULevelHigh()) &&
             IsPixelFormatBCn(image.info.format) && image.info.type == ImageType::e3D &&
             image.info.resources.levels == 1 && image.info.resources.layers == 1 &&
             MapSizeBytes(image) >= gpu_unswizzle_maxsize &&
