@@ -196,6 +196,20 @@ public:
         return render_pass_has_stores;
     }
 
+    /// lichii-arc (LICHII_DEPTH_FEEDBACK_KEEP, Eglantine bdaf482d3f): a draw or clear of the
+    /// active render pass may write its depth/stencil attachment.
+    void NoteDepthStencilWrite() {
+        JoinRecorders();
+        render_pass_depth_written = true;
+    }
+
+    /// Whether the active render pass may have written its depth/stencil attachment (a clear
+    /// when it began, or a draw or clear since).
+    [[nodiscard]] bool RenderPassWroteDepthStencil() const {
+        JoinRecorders();
+        return render_pass_depth_written;
+    }
+
     /// A dispatch was recorded: the next render pass must see what it wrote.
     void NoteComputeWrites() {
         JoinRecorders();
@@ -587,6 +601,7 @@ private:
     FragmentBarrierState fragment_barrier;
     VkPipelineStageFlags deferred_wfi_stages{}; ///< LICHII_WFI_DEFER: recorded at the pass's end
     bool render_pass_has_stores{};
+    bool render_pass_depth_written{};
     bool compute_writes_pending{};
     bool graphics_pipeline_missing{};
     u64 render_pass_serial{};

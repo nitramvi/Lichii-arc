@@ -1919,6 +1919,17 @@ void TextureCacheRuntime::EraseResolveShadow(VkImage msaa_image) {
 }
 
 void TextureCacheRuntime::BarrierFeedbackLoop() {
+    // lichii-arc (LICHII_DEPTH_FEEDBACK_KEEP=1, Eglantine bdaf482d3f): the draw samples the bound
+    // depth/stencil image, and ending the pass makes what earlier draws of the pass wrote to it
+    // visible. If none of them wrote it (particles and other transparent draws test depth
+    // without writing it), there is nothing to make visible and the pass goes on.
+    static const bool keep = [] {
+        const char* value = std::getenv("LICHII_DEPTH_FEEDBACK_KEEP");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (keep && scheduler.IsRenderPassActive() && !scheduler.RenderPassWroteDepthStencil()) {
+        return;
+    }
     scheduler.RequestOutsideRenderPassOperationContext();
 }
 

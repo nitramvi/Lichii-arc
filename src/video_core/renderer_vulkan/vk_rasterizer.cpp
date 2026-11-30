@@ -1479,6 +1479,13 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, Func&& draw_func, bool is_in
             ++fast_draw_stats.binding_mismatches;
         }
     }
+    // Depth writes, or a stencil test (its operations can write): what the feedback loop barrier
+    // (TextureCacheRuntime::BarrierFeedbackLoop) has to make visible. Both configure paths
+    // requested the render pass above.
+    if (maxwell3d->regs.zeta_enable != 0 &&
+        (maxwell3d->regs.depth_write_enabled != 0 || maxwell3d->regs.stencil_enable != 0)) {
+        scheduler.NoteDepthStencilWrite();
+    }
     if (reuse_start != 0) {
         const u64 probe_start = VideoCommon::Nx2Profile::Now();
         reuse = NoteDrawReuse(*pipeline, is_indexed);
@@ -3334,6 +3341,8 @@ void RasterizerVulkan::ClearImpl(Maxwell& regs, u32 layer_count) {
             cmdbuf.ClearAttachments(attachment, clear_rect);
         });
     }
+    // The depth/stencil attachment was written (BarrierFeedbackLoop).
+    scheduler.NoteDepthStencilWrite();
 }
 
 struct RasterizerVulkan::UnlentDispatch {
