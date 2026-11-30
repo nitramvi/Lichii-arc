@@ -245,6 +245,17 @@ REM      ahora corta igual si el pass escribe en memoria (seguridad) y LICHII_DE
 REM      dibujo lee la profundidad que ningun dibujo del pass escribio (particulas, transparencias), el
 REM      pass sigue en vez de cortarse. Si aparecen sombras o niebla rara, poner 0.
 set "LICHII_DEPTH_FEEDBACK_KEEP=1"
+REM 35) (30/11) Punto 3 + punto 1 del plan con Pedro (llegar a 30 fps parejos en Kokiri):
+REM      - EDEN_NX2_ASTC_FUSED=1 (upstream #2518): en la Claw las texturas ASTC ya se recomprimen a BC3
+REM        (el log dice "re-compressed to BC3"); ahora en UN solo paso de GPU en vez de decodificar a
+REM        RGBA8 y despues comprimir. Menos tiron al entrar a zonas nuevas. Texturas raras -> 0.
+REM      - EDEN_NX2_LAYER_UPLOAD_MIB=32 (upstream #2613): de un array de texturas grande se sube solo
+REM        la capa que cambio, no el array entero.
+REM      - LSFG con flujo al 75% (antes automatico = 100%): la generacion de cuadros cuesta ~2,3 ms;
+REM        al 75% deberia bajar ~0,5-1 ms. Si los cuadros generados se ven peor, borrar esta linea.
+set "EDEN_NX2_ASTC_FUSED=1"
+set "EDEN_NX2_LAYER_UPLOAD_MIB=32"
+powershell -NoProfile -Command "$f='user\config\qt-config.ini'; (Get-Content $f) -replace '^frame_gen_flow_scale_auto\\default=.*','frame_gen_flow_scale_auto\default=false' -replace '^frame_gen_flow_scale_auto=.*','frame_gen_flow_scale_auto=false' -replace '^frame_gen_flow_scale\\default=.*','frame_gen_flow_scale\default=false' -replace '^frame_gen_flow_scale=.*','frame_gen_flow_scale=75' | Set-Content $f"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4
