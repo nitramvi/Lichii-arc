@@ -10,6 +10,7 @@
 #include "common/logging.h"
 #include "common/settings.h"
 #include "video_core/engines/maxwell_3d.h"
+#include "video_core/lichii_tex_decode.h"
 #include "video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "video_core/surface.h"
 #include "video_core/vulkan_common/vulkan_device.h"
@@ -281,14 +282,16 @@ FormatInfo SurfaceFormat(const Device& device, FormatType format_type, bool with
         }
     } else if (!device.IsOptimalEtc2Supported() && VideoCore::Surface::IsPixelFormatETC2(pixel_format)) {
         // Transcode on hardware that doesn't support ETC2 natively
+        // LICHII_TEXDECODE_EXACT decodes EAC's 11-bit channels to 16-bit ones.
+        const bool exact_etc = VideoCommon::TexDecodeExact();
         if (pixel_format == PixelFormat::EAC_R11_SNORM) {
-            tuple.format = VK_FORMAT_R8_SNORM;
+            tuple.format = exact_etc ? VK_FORMAT_R16_SNORM : VK_FORMAT_R8_SNORM;
         } else if (pixel_format == PixelFormat::EAC_R11_UNORM) {
-            tuple.format = VK_FORMAT_R8_UNORM;
+            tuple.format = exact_etc ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM;
         } else if (pixel_format == PixelFormat::EAC_R11G11_SNORM) {
-            tuple.format = VK_FORMAT_R8G8_SNORM;
+            tuple.format = exact_etc ? VK_FORMAT_R16G16_SNORM : VK_FORMAT_R8G8_SNORM;
         } else if (pixel_format == PixelFormat::EAC_R11G11_UNORM) {
-            tuple.format = VK_FORMAT_R8G8_UNORM;
+            tuple.format = exact_etc ? VK_FORMAT_R16G16_UNORM : VK_FORMAT_R8G8_UNORM;
         } else {
             tuple.format = is_srgb ? VK_FORMAT_A8B8G8R8_SRGB_PACK32 : VK_FORMAT_A8B8G8R8_UNORM_PACK32;
         }

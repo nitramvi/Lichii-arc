@@ -29,6 +29,7 @@
 #include "video_core/host_shaders/vulkan_uint8_comp_spv.h"
 #include "video_core/host_shaders/vulkan_vertex_repack_comp_spv.h"
 #include "video_core/host_shaders/block_linear_unswizzle_3d_bcn_comp_spv.h"
+#include "video_core/lichii_tex_decode.h"
 #include "video_core/renderer_vulkan/vk_compute_pass.h"
 #include "video_core/renderer_vulkan/vertex_repack.h"
 #include "video_core/surface.h"
@@ -192,6 +193,7 @@ struct AstcPushConstants {
     u32 block_height;
     u32 block_height_mask;
     u32 native_tiling;
+    u32 astc_mode;
 };
 
 constexpr std::array<VkDescriptorSetLayoutBinding, 2> BC_ENCODER_DESCRIPTOR_SET_BINDINGS{{
@@ -257,8 +259,9 @@ struct AstcBcPushConstants {
     u32 block_height_mask;
     u32 native_tiling;
     u32 out_offset;
+    u32 astc_mode;
 };
-static_assert(sizeof(AstcBcPushConstants) == 17 * sizeof(u32));
+static_assert(sizeof(AstcBcPushConstants) == 18 * sizeof(u32));
 
 struct QueriesPrefixScanPushConstants {
     u32 min_accumulation_base;
@@ -806,6 +809,7 @@ void ASTCDecoderPass::AssembleInto(const VideoCommon::ImageInfo& info, u32 skip,
             const u32 num_dispatches_x = Common::DivCeil(swizzle.num_tiles.width, 8U);
             const u32 num_dispatches_y = Common::DivCeil(swizzle.num_tiles.height, 8U);
             scheduler.Record([this, num_dispatches_x, num_dispatches_y, block_dims, params,
+                              astc_mode = VideoCommon::AstcMode(info.format),
                               descriptor_data](vk::CommandBuffer cmdbuf) {
                 const AstcPushConstants uniforms{
                     .blocks_dims = block_dims,
@@ -815,6 +819,7 @@ void ASTCDecoderPass::AssembleInto(const VideoCommon::ImageInfo& info, u32 skip,
                     .block_height = params.block_height,
                     .block_height_mask = params.block_height_mask,
                     .native_tiling = params.native_tiling,
+                    .astc_mode = astc_mode,
                 };
                 const VkDescriptorSet set = descriptor_allocator.Commit();
                 device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptor_data);
@@ -848,7 +853,8 @@ void ASTCDecoderPass::AssembleInto(const VideoCommon::ImageInfo& info, u32 skip,
         ASSERT(params.destination == (std::array<s32, 3>{0, 0, 0}));
         ASSERT(params.bytes_per_block_log2 == 4);
         scheduler.Record([this, num_dispatches_x, num_dispatches_y, num_dispatches_z, block_dims,
-                          params, descriptor_data](vk::CommandBuffer cmdbuf) {
+                          params, astc_mode = VideoCommon::AstcMode(info.format),
+                          descriptor_data](vk::CommandBuffer cmdbuf) {
             const AstcPushConstants uniforms{
                 .blocks_dims = block_dims,
                 .layer_stride = params.layer_stride,
@@ -857,6 +863,7 @@ void ASTCDecoderPass::AssembleInto(const VideoCommon::ImageInfo& info, u32 skip,
                 .block_height = params.block_height,
                 .block_height_mask = params.block_height_mask,
                 .native_tiling = params.native_tiling,
+                .astc_mode = astc_mode,
             };
             const VkDescriptorSet set = descriptor_allocator.Commit();
             device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptor_data);
@@ -1008,6 +1015,7 @@ void AstcBcPass::Transcode(const VideoCommon::ImageInfo& info, size_t input_size
             .block_height_mask = params.block_height_mask,
             .native_tiling = params.native_tiling,
             .out_offset = static_cast<u32>(copy.buffer_offset / 8),
+            .astc_mode = VideoCommon::AstcMode(info.format),
         };
         const u32 columns = whole_blocks ? uniforms.blocks_x : copy.buffer_row_length / 4;
         const u32 rows = whole_blocks ? uniforms.blocks_y : copy.buffer_image_height / 4;

@@ -405,6 +405,8 @@ add_library(video_core STATIC
     texture_cache/clear_targets.h
     texture_cache/decode_bc.cpp
     texture_cache/decode_bc.h
+    texture_cache/decode_etc.cpp
+    texture_cache/decode_etc.h
     texture_cache/descriptor_table.h
     texture_cache/formatter.cpp
     texture_cache/formatter.h

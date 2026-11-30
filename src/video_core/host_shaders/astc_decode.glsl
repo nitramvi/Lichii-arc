@@ -42,6 +42,22 @@ int result_index;
 uint result_vector_max_index;
 bool result_limit_reached;
 
+// LICHII_TEXDECODE_EXACT (Eglantine e8aa36a3de): astc_mode bit 0 decodes as the hardware's LDR
+// profile does (error colour, no HDR endpoints, spec weight and sRGB rounding); bit 1 is sRGB.
+bool AstcExact() {
+    return (astc_mode & 1u) != 0u;
+}
+
+bool AstcSrgb() {
+    return (astc_mode & 2u) != 0u;
+}
+
+vec4 AstcErrorColor() {
+    // Zero-filled backing pages and layout padding still produce transparent black.
+    return AstcExact() && any(notEqual(local_buff, uvec4(0))) ? vec4(1.0, 0.0, 1.0, 1.0)
+                                                              : vec4(0.0);
+}
+
 // EncodingData helpers
 uint Encoding(EncodingData val) {
     return bitfieldExtract(val.data, 0, 8);
@@ -431,14 +447,22 @@ void DecodeIntegerSequence(uint max_range, uint num_values) {
     }
 }
 
-void DecodeColorValues(uvec4 modes, uint num_partitions, uint color_data_bits, out uint color_values[32]) {
+bool DecodeColorValues(uvec4 modes, uint num_partitions, uint color_data_bits, out uint color_values[32]) {
     uint num_values = 0;
     for (uint i = 0; i < num_partitions; i++) {
         num_values += ((modes[i] >> 2) + 1) << 1;
     }
+    const uint min_color_encoding = 5u; // Six levels, the minimum color endpoint precision.
+    const bool exact = AstcExact();
+    if (exact && (num_values > 18u || GetBitLength(num_values, min_color_encoding) > color_data_bits)) {
+        for (uint z = 0; z < 32u; ++z) {
+            color_values[z] = 0u;
+        }
+        return false;
+    }
     // Find the largest encoding that's within color_data_bits. The bit length never decreases
     // with the encoding index, so the first one past color_data_bits is found by bisection.
-    int range_low = 1;
+    int range_low = exact ? int(min_color_encoding) + 1 : 1;
     int range_high = encoding_values.length();
     while (range_low < range_high) {
         const int range_middle = (range_low + range_high) >> 1;
@@ -544,6 +568,7 @@ void DecodeColorValues(uvec4 modes, uint num_partitions, uint color_data_bits, o
             color_values[out_index++] = T;
         }
     }
+    return true;
 }
 
 ivec2 BitTransferSigned(int a, int b) {
@@ -936,6 +961,10 @@ void ComputeEndpoints(out uvec4 ep1, out uvec4 ep2, uint color_endpoint_mode, ui
 uint UnquantizeTexelWeight(EncodingData val) {
     uint encoding = Encoding(val), bitlen = NumBits(val), bitval = BitValue(val);
     if (encoding == JUST_BITS) {
+        if (AstcExact()) {
+            const uint weight = FastReplicateTo6(bitval, bitlen);
+            return weight + (weight > 32u ? 1u : 0u);
+        }
         return (bitlen >= 1 && bitlen <= 5)
             ? uint(floor(0.5f + float(bitval) * 64.0f / float((1 << bitlen) - 1)))
             : FastReplicateTo6(bitval, bitlen);
@@ -1075,6 +1104,18 @@ int FindLayout(uint mode) {
 
 
 vec4 VoidExtentLDR() {
+    if (AstcExact()) {
+        const uint low_s = StreamBits(13);
+        const uint high_s = StreamBits(13);
+        const uint low_t = StreamBits(13);
+        const uint high_t = StreamBits(13);
+        if ((low_s & high_s & low_t & high_t) != 0x1fffu &&
+            (low_s >= high_s || low_t >= high_t)) {
+            return AstcErrorColor();
+        }
+        const uvec4 rgba = uvec4(StreamBits(16), StreamBits(16), StreamBits(16), StreamBits(16));
+        return vec4(rgba >> 8u) / 255.0f;
+    }
     SkipBits(52);
     const uint r_u = StreamBits(16);
     const uint g_u = StreamBits(16);
@@ -1182,7 +1223,7 @@ void DecodeBlock(uvec4 block, uint ds, uint dt) {
     result_index = 0;
     result_limit_reached = false;
     num_partitions = 0;
-    decoded_fill = vec4(0.0);
+    decoded_fill = AstcErrorColor();
     uint mode = StreamBits(11);
     if (IsError(mode)) {
         return;
@@ -1291,7 +1332,9 @@ void DecodeBlock(uvec4 block, uint ds, uint dt) {
         result_vector_max_index = 32;
         uint color_values[32];
         uint colvals_index = 0;
-        DecodeColorValues(color_endpoint_mode, partitions, color_data_bits, color_values);
+        if (!DecodeColorValues(color_endpoint_mode, partitions, color_data_bits, color_values)) {
+            return;
+        }
         for (uint i = 0; i < partitions; i++) {
             ComputeEndpoints(endpoints0[i], endpoints1[i], color_endpoint_mode[i], color_values,
                              colvals_index);
@@ -1341,6 +1384,19 @@ vec4 GetTexel(uint i, uint j) {
         local_partition = Select2DPartition(partition_setup, i, j);
     }
     const uint local_cem = color_endpoint_mode[local_partition];
+    if (AstcExact()) {
+        // The LDR profile decodes HDR endpoint modes to the error colour.
+        if (IsHDRColorEndpointMode(local_cem)) {
+            return vec4(1.0, 0.0, 1.0, 1.0);
+        }
+        const uvec4 weights = GetUnquantizedWeightVector(j, i, size_params, plane_index, dual_plane);
+        const uvec4 e0 = endpoints0[local_partition];
+        const uvec4 e1 = endpoints1[local_partition];
+        const uvec4 C0 = AstcSrgb() ? (e0 << 8u) | 0x80u : ReplicateByteTo16(e0);
+        const uvec4 C1 = AstcSrgb() ? (e1 << 8u) | 0x80u : ReplicateByteTo16(e1);
+        const uvec4 interpolated = (C0 * (64u - weights) + C1 * weights + 32u) >> 6u;
+        return (vec4(interpolated >> 8u) / 255.0f).gbar;
+    }
     const uvec4 weight_vec = GetUnquantizedWeightVector(j, i, size_params, plane_index, dual_plane);
 
     vec4 p;

@@ -25,6 +25,7 @@ layout (push_constant) uniform PushConstants {
     uint block_height_mask;
     uint native_tiling;
     uint out_offset; // in 8-byte units
+    uint astc_mode;
 };
 
 layout (binding = 0, std430) readonly restrict buffer InputBlocks {
