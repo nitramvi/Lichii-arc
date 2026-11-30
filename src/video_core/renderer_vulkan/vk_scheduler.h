@@ -285,12 +285,33 @@ public:
         requires std::is_invocable_v<T, vk::CommandBuffer, vk::CommandBuffer>
     void RecordWithUploadBuffer(T&& command,
                                 std::source_location location = std::source_location::current()) {
+        RecordWithUploadBufferImpl(std::forward<T>(command), location, false);
+    }
+
+    /// lichii-arc (LICHII_UPLOAD_COALESCE=1): `command` records only into the upload command
+    /// buffer, which runs before the whole submission's main command buffer, so the pending
+    /// in-order upload batch (main command buffer) runs after it whether it is flushed now or
+    /// later: the batch stays open instead of closing with its two barriers.
+    template <typename T>
+        requires std::is_invocable_v<T, vk::CommandBuffer, vk::CommandBuffer>
+    void RecordUploadBufferOnly(T&& command,
+                                std::source_location location = std::source_location::current()) {
+        RecordWithUploadBufferImpl(std::forward<T>(command), location, UploadCoalesce());
+    }
+
+    /// LICHII_UPLOAD_COALESCE=1 (read once).
+    [[nodiscard]] static bool UploadCoalesce();
+
+    template <typename T>
+        requires std::is_invocable_v<T, vk::CommandBuffer, vk::CommandBuffer>
+    void RecordWithUploadBufferImpl(T&& command, std::source_location location,
+                                    bool keep_uploads_open) {
         JoinRecorders();
         if (VideoCommon::GpuSplit::check_owner) [[unlikely]] {
             VideoCommon::GpuSplit::CheckOwner("Scheduler::Record");
             BufferArena::CheckRecord("Scheduler::Record", location);
         }
-        if (uploads_pending) {
+        if (uploads_pending && !keep_uploads_open) {
             // Pending uploads precede every other recorded command, including upload-buffer work.
             CountUploadFlush(location.file_name(), location.line(), PendingUploadCopies());
             FlushUploads();

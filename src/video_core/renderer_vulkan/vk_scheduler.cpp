@@ -128,6 +128,19 @@ void ReportSubmitCounts() {
 }
 }
 
+bool Scheduler::UploadCoalesce() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("LICHII_UPLOAD_COALESCE");
+        const bool on = value != nullptr && value[0] == '1';
+        if (on) {
+            LOG_INFO(Render_Vulkan, "LICHII_UPLOAD_COALESCE=1: upload buffer copies and plain "
+                                    "buffer copies keep the upload batch open");
+        }
+        return on;
+    }();
+    return enabled;
+}
+
 u64 Scheduler::PendingUploadCopies() const {
     return upload_batch->copies.size();
 }

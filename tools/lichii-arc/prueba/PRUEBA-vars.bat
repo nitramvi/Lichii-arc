@@ -264,6 +264,11 @@ REM      memoria y la respuesta sale de ahi, sin consulta. 1 = prendido, 2 = ver
 REM      siguen mandando y el log cuenta si la marca coincide), 0 = apagado.
 REM      Si algo desaparece o titila (lens flare del sol, objetos lejanos), poner 0.
 set "LICHII_OCCL_FLAG=1"
+REM 37) (30/11 madrugada) Punto 1 del plan, con la traza de Pedro: ~260 tandas de subidas por
+REM      cuadro, cada una con dos esperas de la GPU. Mas o menos la mitad las cerraban copias que no lo
+REM      necesitan (copias al principio del envio y copias sin barreras). LICHII_UPLOAD_COALESCE las
+REM      deja juntarse con la tanda abierta. Si aparece algo roto (geometria, texturas, agua), poner 0.
+set "LICHII_UPLOAD_COALESCE=1"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4

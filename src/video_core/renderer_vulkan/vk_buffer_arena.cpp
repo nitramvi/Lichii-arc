@@ -322,14 +322,18 @@ static bool BatchPlainCopies() {
 }
 
 void BufferArena::Exec(const CopyBody& body, std::span<const VkBufferCopy> span) {
+    // lichii-arc (LICHII_UPLOAD_COALESCE=1): a plain copy without barriers (its caller brackets
+    // it, or orders it otherwise) joins the batch too. The batch's barriers only add ordering,
+    // and a record before or after it still closes it in place.
     if (body.mode == CopyMode::Batched ||
-        (body.mode == CopyMode::Plain && body.barrier && !span.empty() && BatchPlainCopies())) {
+        (body.mode == CopyMode::Plain && !span.empty() &&
+         ((body.barrier && BatchPlainCopies()) || (!body.barrier && Scheduler::UploadCoalesce())))) {
         scheduler.RecordUpload(body.src, body.dst, span);
         return;
     }
     boost::container::small_vector<VkBufferCopy, 8> copies(span.begin(), span.end());
     if (body.mode == CopyMode::UploadBuffer) {
-        scheduler.RecordWithUploadBuffer(
+        scheduler.RecordUploadBufferOnly(
             [src = body.src, dst = body.dst, copies = std::move(copies)](
                 vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
                 upload_cmdbuf.CopyBuffer(src, dst, copies);
