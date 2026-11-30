@@ -5,7 +5,9 @@
 
 #pragma once
 
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cubeb/cubeb.h>
@@ -84,6 +86,10 @@ private:
     cubeb_devid input_device{};
     /// Vector of streams managed by this sink
     std::vector<SinkStreamPtr> sink_streams{};
+    /// Guards sink_streams against the LICHII_AUDIO_WATCHDOG thread
+    std::mutex streams_mutex;
+    /// LICHII_AUDIO_WATCHDOG: reopens streams after the host device was lost
+    std::jthread watchdog;
 
 #ifdef _WIN32
     /// Cubeb required COM to be initialized multi-threaded on Windows

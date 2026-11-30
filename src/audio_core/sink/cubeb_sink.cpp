@@ -3,6 +3,11 @@
 
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <mutex>
 #include <span>
 #include <vector>
 
@@ -38,9 +43,10 @@ public:
      * @param event            - Event used only for audio renderer, signalled on buffer consume.
      */
     CubebSinkStream(cubeb* ctx_, u32 device_channels_, u32 system_channels_,
-                    cubeb_devid output_device, cubeb_devid input_device, const std::string& name_,
+                    cubeb_devid output_device_, cubeb_devid input_device_, const std::string& name_,
                     StreamType type_, Core::System& system_)
-        : SinkStream(system_, type_), ctx{ctx_} {
+        : SinkStream(system_, type_), ctx{ctx_}, output_device{output_device_},
+          input_device{input_device_} {
 #ifdef _WIN32
         com_init_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 #endif
@@ -51,7 +57,134 @@ public:
         if (!ctx) {
             return;
         }
+        OpenBackend(output_device, input_device);
+    }
 
+    /**
+     * Destroy the sink stream.
+     */
+    ~CubebSinkStream() override {
+        LOG_DEBUG(Service_Audio, "Destructing cubeb stream {}", name);
+
+        if (ctx) {
+            Finalize();
+        }
+
+#ifdef _WIN32
+        if (SUCCEEDED(com_init_result)) {
+            CoUninitialize();
+        }
+#endif
+    }
+
+    /**
+     * Finalize the sink stream.
+     */
+    void Finalize() override {
+        std::scoped_lock lock{backend_mutex};
+        finalized = true;
+        if (!stream_backend) {
+            return;
+        }
+        StopLocked();
+        cubeb_stream_destroy(stream_backend);
+        stream_backend = nullptr;
+    }
+
+    bool IsReady() const override {
+        return stream_backend != nullptr && !failed;
+    }
+
+    /**
+     * Start the sink stream.
+     *
+     * @param resume - Set to true if this is resuming the stream a previously-active stream.
+     *                 Default false.
+     */
+    void Start(bool resume = false) override {
+        std::scoped_lock lock{backend_mutex};
+        StartLocked();
+    }
+
+    void StartLocked() {
+        if (!IsReady() || !paused) {
+            return;
+        }
+
+        if (cubeb_stream_start(stream_backend) != CUBEB_OK) {
+            failed = true;
+            LOG_CRITICAL(Audio_Sink, "Error starting cubeb stream");
+            return;
+        }
+        paused = false;
+    }
+
+    /**
+     * Stop the sink stream.
+     */
+    void Stop() override {
+        std::scoped_lock lock{backend_mutex};
+        StopLocked();
+    }
+
+    void StopLocked() {
+        if (!stream_backend || paused) {
+            return;
+        }
+
+        SignalPause();
+        if (cubeb_stream_stop(stream_backend) != CUBEB_OK) {
+            failed = true;
+            LOG_CRITICAL(Audio_Sink, "Error stopping cubeb stream");
+        }
+    }
+
+    /// LICHII_AUDIO_WATCHDOG: reopens the stream once the host device was lost (Cubeb reported an
+    /// error, or no callback came in 5 s twice while playing), first on the chosen device, then on
+    /// the system default (Orchid 52751082c6, from tomvita/Lichii).
+    void Watch() {
+        std::scoped_lock lock{backend_mutex};
+        if (!ctx || finalized) {
+            return;
+        }
+        const auto now = Clock::now();
+        const auto last = Clock::time_point{Clock::duration{last_callback.load()}};
+        if (!paused && stream_backend && last_callback.load() != 0 &&
+            now - last > std::chrono::seconds{5}) {
+            if (++stalled_checks >= 2) {
+                failed = true;
+            }
+        } else {
+            stalled_checks = 0;
+        }
+        if (!failed) {
+            return;
+        }
+        const bool was_playing = !paused;
+        if (stream_backend) {
+            cubeb_stream_stop(stream_backend);
+            cubeb_stream_destroy(stream_backend);
+            stream_backend = nullptr;
+        }
+        const bool default_devices = output_device == nullptr && input_device == nullptr;
+        if (!OpenBackend(output_device, input_device) &&
+            (default_devices || !OpenBackend(nullptr, nullptr))) {
+            return;
+        }
+        failed = false;
+        stalled_checks = 0;
+        last_callback = 0;
+        if (was_playing) {
+            paused = true;
+            StartLocked();
+        }
+        if (!failed) {
+            LOG_INFO(Audio_Sink, "Reopened cubeb stream {}", name);
+        }
+    }
+
+    /// Opens the Cubeb stream on the given devices (nullptr: the system default).
+    bool OpenBackend(cubeb_devid out_device, cubeb_devid in_device) {
         cubeb_stream_params params{};
         params.rate = TargetSampleRate;
         params.channels = device_channels;
@@ -84,92 +217,31 @@ public:
                  name, type, params.rate, params.channels, system_channels, minimum_latency);
 
         auto init_error{0};
+        cubeb_stream* opened{};
         if (type == StreamType::In) {
-            init_error = cubeb_stream_init(ctx, &stream_backend, name.c_str(), input_device,
-                                           &params, output_device, nullptr, minimum_latency,
+            init_error = cubeb_stream_init(ctx, &opened, name.c_str(), in_device,
+                                           &params, out_device, nullptr, minimum_latency,
                                            &CubebSinkStream::DataCallback,
                                            &CubebSinkStream::StateCallback, this);
         } else {
-            init_error = cubeb_stream_init(ctx, &stream_backend, name.c_str(), input_device,
-                                           nullptr, output_device, &params, minimum_latency,
+            init_error = cubeb_stream_init(ctx, &opened, name.c_str(), in_device,
+                                           nullptr, out_device, &params, minimum_latency,
                                            &CubebSinkStream::DataCallback,
                                            &CubebSinkStream::StateCallback, this);
         }
 
         if (init_error != CUBEB_OK) {
             LOG_CRITICAL(Audio_Sink, "Error initializing cubeb stream, error: {}", init_error);
-            return;
+            return false;
         }
+        stream_backend = opened;
+        return true;
     }
 
-    /**
-     * Destroy the sink stream.
-     */
-    ~CubebSinkStream() override {
-        LOG_DEBUG(Service_Audio, "Destructing cubeb stream {}", name);
-
-        if (ctx) {
-            Finalize();
-        }
-
-#ifdef _WIN32
-        if (SUCCEEDED(com_init_result)) {
-            CoUninitialize();
-        }
-#endif
-    }
-
-    /**
-     * Finalize the sink stream.
-     */
-    void Finalize() override {
-        if (!stream_backend) {
-            return;
-        }
-        Stop();
-        cubeb_stream_destroy(stream_backend);
-        stream_backend = nullptr;
-    }
-
-    bool IsReady() const override {
-        return stream_backend != nullptr && !failed;
-    }
-
-    /**
-     * Start the sink stream.
-     *
-     * @param resume - Set to true if this is resuming the stream a previously-active stream.
-     *                 Default false.
-     */
-    void Start(bool resume = false) override {
-        if (!IsReady() || !paused) {
-            return;
-        }
-
-        if (cubeb_stream_start(stream_backend) != CUBEB_OK) {
-            failed = true;
-            LOG_CRITICAL(Audio_Sink, "Error starting cubeb stream");
-            return;
-        }
-        paused = false;
-    }
-
-    /**
-     * Stop the sink stream.
-     */
-    void Stop() override {
-        if (!stream_backend || paused) {
-            return;
-        }
-
-        SignalPause();
-        if (cubeb_stream_stop(stream_backend) != CUBEB_OK) {
-            failed = true;
-            LOG_CRITICAL(Audio_Sink, "Error stopping cubeb stream");
-        }
-    }
 
 private:
+    using Clock = std::chrono::steady_clock;
+
     /**
      * Main callback from Cubeb. Either expects samples from us (audio render/audio out), or will
      * provide samples to be copied (audio in).
@@ -184,6 +256,10 @@ private:
                              [[maybe_unused]] const void* in_buff, void* out_buff,
                              long num_frames_) {
         auto* impl = static_cast<CubebSinkStream*>(user_data);
+        if (impl) {
+            impl->last_callback.store(Clock::now().time_since_epoch().count(),
+                                      std::memory_order_relaxed);
+        }
         if (!impl) {
             return -1;
         }
@@ -221,6 +297,13 @@ private:
     cubeb* ctx{};
     /// Cubeb stream backend
     cubeb_stream* stream_backend{};
+    /// Devices the stream was asked for, kept to reopen it
+    cubeb_devid output_device{};
+    cubeb_devid input_device{};
+    std::recursive_mutex backend_mutex;
+    std::atomic<Clock::duration::rep> last_callback{};
+    u32 stalled_checks{};
+    bool finalized{};
 #ifdef _WIN32
     /// Result of this stream's COM initialization, balanced only when it succeeded
     HRESULT com_init_result{};
@@ -265,6 +348,30 @@ CubebSink::CubebSink(std::string_view target_device_name) {
 
     cubeb_get_max_channel_count(ctx, &device_channels);
     device_channels = device_channels >= 6U ? 6U : 2U;
+
+    if (const char* value = std::getenv("LICHII_AUDIO_WATCHDOG"); value && value[0] == '1') {
+        watchdog = std::jthread([this](std::stop_token stop) {
+#ifdef _WIN32
+            const auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            SCOPE_EXIT {
+                if (SUCCEEDED(com)) {
+                    CoUninitialize();
+                }
+            };
+#endif
+            std::condition_variable_any wake;
+            std::unique_lock lock{streams_mutex};
+            while (!stop.stop_requested()) {
+                wake.wait_for(lock, stop, std::chrono::seconds{1}, [] { return false; });
+                if (stop.stop_requested()) {
+                    break;
+                }
+                for (auto& stream : sink_streams) {
+                    static_cast<CubebSinkStream*>(stream.get())->Watch();
+                }
+            }
+        });
+    }
 }
 
 CubebSink::~CubebSink() {
@@ -272,6 +379,10 @@ CubebSink::~CubebSink() {
         return;
     }
 
+    if (watchdog.joinable()) {
+        watchdog.request_stop();
+        watchdog.join();
+    }
     for (auto& sink_stream : sink_streams) {
         sink_stream.reset();
     }
@@ -288,6 +399,7 @@ CubebSink::~CubebSink() {
 /// Open a unidirectional stream with only its matching device ID and channel layout.
 SinkStream* CubebSink::AcquireSinkStream(Core::System& system, u32 system_channels_,
                                          const std::string& name, StreamType type) {
+    std::scoped_lock lock{streams_mutex};
     system_channels = system_channels_;
     SinkStreamPtr& stream = sink_streams.emplace_back(std::make_unique<CubebSinkStream>(
         ctx, type == StreamType::In ? 2U : device_channels, system_channels,
@@ -299,6 +411,7 @@ SinkStream* CubebSink::AcquireSinkStream(Core::System& system, u32 system_channe
 }
 
 void CubebSink::CloseStream(SinkStream* stream) {
+    std::scoped_lock lock{streams_mutex};
     for (size_t i = 0; i < sink_streams.size(); i++) {
         if (sink_streams[i].get() == stream) {
             sink_streams[i].reset();
@@ -309,6 +422,7 @@ void CubebSink::CloseStream(SinkStream* stream) {
 }
 
 void CubebSink::CloseStreams() {
+    std::scoped_lock lock{streams_mutex};
     sink_streams.clear();
 }
 
