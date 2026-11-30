@@ -1266,9 +1266,11 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
                                VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
     }
     if (OcclFlagWantedAtBoot()) {
+        // On a Vulkan 1.2+ device the feature is core: extensions.buffer_device_address is only
+        // set for the extension, so the feature bit (kept with descriptor buffers or above) says.
         occl_flag_device_address =
             occl_flag_device_address ||
-            (extensions.buffer_device_address &&
+            (instance_version >= VK_API_VERSION_1_2 &&
              features.buffer_device_address.bufferDeviceAddress != 0);
         LOG_INFO(Render_Vulkan, "LICHII_OCCL_FLAG: buffer device address {}",
                  occl_flag_device_address ? "enabled for the flag area" : "not available");
