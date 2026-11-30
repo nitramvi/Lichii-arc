@@ -98,15 +98,30 @@ constexpr u32 DESCRIPTOR_SIZE = 8;
 constexpr u32 DESCRIPTOR_SIZE_SHIFT = u32(std::countr_zero(DESCRIPTOR_SIZE));
 constexpr u32 DESCRIPTOR_MAX_COUNT = 1024;
 
-u32 DynamicDescriptorSizeShift(const IR::U32& dynamic_offset) {
+std::optional<u32> DescriptorStrideShift(const IR::U32& dynamic_offset) {
     const IR::Inst* const inst = dynamic_offset.InstRecursive();
-    if (!inst || inst->GetOpcode() != IR::Opcode::ShiftLeftLogical32)
-        return DESCRIPTOR_SIZE_SHIFT;
-    const IR::Value shift = inst->Arg(1);
-    if (!shift.IsImmediate())
-        return DESCRIPTOR_SIZE_SHIFT;
-    const u32 size_shift = shift.U32();
-    return size_shift >= DESCRIPTOR_SIZE_SHIFT && size_shift < 31 ? size_shift : DESCRIPTOR_SIZE_SHIFT;
+    if (!inst) {
+        return std::nullopt;
+    }
+    u32 shift{};
+    if (inst->GetOpcode() == IR::Opcode::ShiftLeftLogical32 && inst->Arg(1).IsImmediate()) {
+        shift = inst->Arg(1).U32();
+    } else if (inst->GetOpcode() == IR::Opcode::IMul32) {
+        // A descriptor index scaled by a power-of-two stride (Eglantine cbf6735779).
+        const IR::Value stride = inst->Arg(1).IsImmediate() ? inst->Arg(1) : inst->Arg(0);
+        if (!stride.IsImmediate() || !std::has_single_bit(stride.U32())) {
+            return std::nullopt;
+        }
+        shift = static_cast<u32>(std::countr_zero(stride.U32()));
+    }
+    if (shift < DESCRIPTOR_SIZE_SHIFT || shift >= 31) {
+        return std::nullopt;
+    }
+    return shift;
+}
+
+u32 DynamicDescriptorSizeShift(const IR::U32& dynamic_offset) {
+    return DescriptorStrideShift(dynamic_offset).value_or(DESCRIPTOR_SIZE_SHIFT);
 }
 
 u32 DynamicDescriptorCount(u32 base_offset, u32 size_shift, u32 max_descriptors) {
@@ -1432,7 +1447,7 @@ std::optional<ConstBufferAddr> TryGetConstBuffer(const IR::Inst* inst, Environme
         } else {
             return std::nullopt;
         }
-    } else if (offset_inst->GetOpcode() != IR::Opcode::ShiftLeftLogical32) {
+    } else if (!DescriptorStrideShift(dynamic_offset)) {
         return std::nullopt;
     }
     auto const size_shift = DynamicDescriptorSizeShift(dynamic_offset);
