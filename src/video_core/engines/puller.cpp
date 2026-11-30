@@ -427,6 +427,19 @@ void Puller::ProcessFenceActionMethod(DmaPusher& dma_pusher) {
     }
 }
 
+namespace {
+/// LICHII_SEMA_YIELD=1 (off by default): Switch 1 channels suspend on a semaphore acquire the CPU or
+/// another channel hasn't met yet, as Switch 2 ones do, instead of reading past it (Eglantine
+/// 931cb3e777), and honour RELEASE_SIZE's 4-byte releases.
+bool SemaYield() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("LICHII_SEMA_YIELD");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
+} // Anonymous namespace
+
 void Puller::ProcessSemaphoreTriggerMethod(DmaPusher& dma_pusher) {
     const auto semaphoreOperationMask = 0xF;
     const auto op = GpuSemaphoreOperation(regs.semaphore_trigger & semaphoreOperationMask);
@@ -448,7 +461,9 @@ void Puller::ProcessSemaphoreTriggerMethod(DmaPusher& dma_pusher) {
         const u32 payload = regs.semaphore_sequence;
         // RELEASE_SIZE (bit 24) set means a 4-byte release without the timestamp; writing 16
         // bytes there clobbers the words next to it (Switch 2 packs semaphores tightly).
-        const auto properties = g_nx2_ampere && (regs.semaphore_trigger & (1U << 24)) != 0
+        // LICHII_SEMA_YIELD takes it for Switch 1 channels as well (Eglantine 931cb3e777).
+        const auto properties = (g_nx2_ampere || SemaYield()) &&
+                                        (regs.semaphore_trigger & (1U << 24)) != 0
                                     ? VideoCommon::QueryPropertiesFlags::IsAFence
                                     : VideoCommon::QueryPropertiesFlags::HasTimeout;
         const GPUVAddr mirror = g_nx2_ampere ? Nx2SemaphoreMirror(sequence_address) : 0;
@@ -477,7 +492,7 @@ void Puller::ProcessSemaphoreTriggerMethod(DmaPusher& dma_pusher) {
                 split.NoteUnknownWrites(*device, size, landing);
             }
         }
-    } else if (g_nx2_ampere) {
+    } else if (g_nx2_ampere || SemaYield()) {
         // Switch 2 waits on semaphores the CPU (or another channel) releases, e.g. once it has
         // written the commands this channel runs next: suspend the channel until the value is
         // met instead of reading ahead (approach from changes.patch).
