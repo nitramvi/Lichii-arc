@@ -3,6 +3,8 @@
 
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib>
+
 #include <limits>
 
 #include "common/common_types.h"
@@ -40,10 +42,18 @@ union F2I {
     BitField<39, 2, Rounding> rounding;
     BitField<41, 1, u64> half;
     BitField<44, 1, u64> ftz;
-    BitField<45, 1, u64> abs;
+    BitField<45, 1, u64> bit45;
     BitField<47, 1, u64> cc;
-    BitField<49, 1, u64> neg;
+    BitField<49, 1, u64> bit49;
 };
+
+bool F2IFixedModifiers() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("LICHII_SHADER_FIXES");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
 
 size_t BitSize(DestFormat dest_format) {
     switch (dest_format) {
@@ -136,7 +146,11 @@ void TranslateF2I(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a) {
         .rounding = IR::FpRounding::DontCare,
         .fmz_mode = fmz_mode,
     };
-    const IR::F16F32F64 op_a{v.ir.FPAbsNeg(src_a, f2i.abs != 0, f2i.neg != 0)};
+    // LICHII_SHADER_FIXES=1: negate is bit 45 and absolute bit 49 (Eglantine 053efc7919).
+    const bool swapped = F2IFixedModifiers();
+    const bool abs = (swapped ? f2i.bit49 : f2i.bit45) != 0;
+    const bool neg = (swapped ? f2i.bit45 : f2i.bit49) != 0;
+    const IR::F16F32F64 op_a{v.ir.FPAbsNeg(src_a, abs, neg)};
     const IR::F16F32F64 rounded_value{[&] {
         switch (f2i.rounding) {
         case Rounding::Round:
