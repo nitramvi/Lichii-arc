@@ -306,6 +306,13 @@ REM 40) (01/12) LICHII_ADPCM_EXACT: el audio ADPCM salia con la onda invertida; 
 REM      superpuestos se podian cancelar (la Cancion del Tiempo de OoT). De Eglantine. Todos los
 REM      juegos. LICHII_GAME_FIXES ahora tambien arregla el cielo negro de Pokemon Pokopia (Orchid).
 set "LICHII_ADPCM_EXACT=1"
+REM 41) (01/12) Cierre rapido: LICHII_BIG_PIPELINE_CACHE no reescribe el cache de pipelines del
+REM      driver (7 GB en OoT) si crecio menos de LICHII_BIG_PIPELINE_CACHE_MIN_MIB (256). Antes
+REM      tardaba 28 s en cada salida con zonas nuevas.
+set "LICHII_BIG_PIPELINE_CACHE=1"
+REM      LICHII_MACRO_SPLIT: si una tanda de comandos arranca otra macro de la GPU, termina la
+REM      anterior en vez de pasarle los parametros de la siguiente (Kirby). De Orchid/Eglantine.
+set "LICHII_MACRO_SPLIT=1"
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.
