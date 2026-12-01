@@ -18,6 +18,7 @@
 #include "video_core/buffer_cache/buffer_cache_base.h"
 #include "video_core/nx2_perf.h"
 #include "video_core/nx2_profile.h"
+#include "video_core/lichii_dma_preserve.h"
 #include "video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "video_core/renderer_vulkan/vertex_repack.h"
 
@@ -777,6 +778,25 @@ void BufferCacheRuntime::PreCopyBarrier() {
 void BufferCacheRuntime::PostCopyBarrier() {
     arena.OutsideRenderPass();
     arena.CopyBarrier(BufferArena::Barrier::PostCopy);
+}
+
+void BufferCacheRuntime::HostReadBarrier() {
+    // Orchid 3f5ca9f1f3 (from Eglantine ff6a6ac471): a fence wait makes device writes available,
+    // not host-visible, and the post-copy barrier reaches only graphics, compute and transfer.
+    if (!VideoCommon::DmaPreserve()) {
+        return;
+    }
+    static constexpr VkMemoryBarrier HOST_READ_BARRIER{
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .pNext = nullptr,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_HOST_READ_BIT,
+    };
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.Record([](vk::CommandBuffer cmdbuf) {
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+                               HOST_READ_BARRIER);
+    });
 }
 
 void BufferCacheRuntime::ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t size, u32 value) {

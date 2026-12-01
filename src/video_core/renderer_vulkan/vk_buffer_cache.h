@@ -219,6 +219,9 @@ public:
 
     void PostCopyBarrier();
 
+    /// LICHII_DMA_PRESERVE: transfer writes the CPU reads after a fence become host-visible.
+    void HostReadBarrier();
+
     void ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t size, u32 value);
 
     void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, u32 num_indices,
