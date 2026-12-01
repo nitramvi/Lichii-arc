@@ -3,6 +3,7 @@
 
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib>
 #include <array>
 #include <vector>
 
@@ -150,6 +151,16 @@ static u32 DecodeAdpcm(Core::Memory::Memory& memory, std::span<s16> out_buffer, 
         auto const r = s32((steps_table >> (index * 4)) & 0xf);
         return ((steps_sign >> index) & 1) == 0 ? r : -r;
     };
+    // LICHII_ADPCM_EXACT=1 (Eglantine 3f0069e202): a nibble is a signed 4-bit residual. The table
+    // negated every one, so each voice came out polarity-inverted and two layered voices could
+    // cancel (Ocarina of Time's Song of Time).
+    static const bool exact = [] {
+        const char* value = std::getenv("LICHII_ADPCM_EXACT");
+        return value != nullptr && value[0] == '1';
+    }();
+    auto const decode_nibble = [&](u32 nibble) -> s32 {
+        return exact ? (nibble < 8 ? s32(nibble) : s32(nibble) - 16) : get_step(nibble);
+    };
     auto const decode_sample = [&](const s32 code) -> s16 {
         const auto xn = code * (1 << scale);
         const auto prediction = coeff0 * yn0 + coeff1 * yn1;
@@ -174,8 +185,8 @@ static u32 DecodeAdpcm(Core::Memory::Memory& memory, std::span<s16> out_buffer, 
             if (samples_to_read >= SamplesPerFrame) {
                 // Can grab all samples until the next header
                 for (u32 i = 0; i < SamplesPerFrame / 2; i++) {
-                    auto code0 = get_step((wavebuffer[read_index + i] >> 4) & 0xF);
-                    auto code1 = get_step(wavebuffer[read_index + i] & 0xF);
+                    auto code0 = decode_nibble((wavebuffer[read_index + i] >> 4) & 0xF);
+                    auto code1 = decode_nibble(wavebuffer[read_index + i] & 0xF);
                     out_buffer[write_index++] = decode_sample(code0);
                     out_buffer[write_index++] = decode_sample(code1);
                 }
@@ -194,7 +205,7 @@ static u32 DecodeAdpcm(Core::Memory::Memory& memory, std::span<s16> out_buffer, 
         } else {
             code >>= 4;
         }
-        out_buffer[write_index++] = decode_sample(get_step(code));
+        out_buffer[write_index++] = decode_sample(decode_nibble(code));
 
         position_in_frame++;
         samples_to_read--;
