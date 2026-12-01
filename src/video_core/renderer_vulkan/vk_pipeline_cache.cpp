@@ -1436,12 +1436,19 @@ PipelineCache::~PipelineCache() {
     shader_cache_v2 = nullptr;
     cache_v2.reset();
     Common::NoteShutdownProgress();
+    const auto destroy_begin = std::chrono::steady_clock::now();
+    const size_t live = graphics_cache.size();
+    const size_t retired = evicted_pipelines.size();
     DestroyPipelinesWithProgress(graphics_cache);
     DestroyPipelinesWithProgress(evicted_pipelines);
     if (pipeline_binaries) {
         pipeline_binaries->LogCounts("at the end of the session");
         pipeline_binaries.reset();
     }
+    LOG_INFO(Render_Vulkan, "Shutdown: destroyed {} graphics pipelines and {} evicted in {:.1f} s",
+             live, retired,
+             std::chrono::duration<double>(std::chrono::steady_clock::now() - destroy_begin)
+                 .count());
 }
 
 void PipelineCache::SaveUsedPipelines() {
@@ -7220,15 +7227,26 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
                 const char* value = std::getenv("LICHII_BIG_PIPELINE_CACHE");
                 return value != nullptr && value[0] == '1';
             }();
+            // LICHII_BIG_PIPELINE_CACHE_MIN_MIB (default 256 with the above): a cache that grew
+            // less than that isn't written either. A session in new places adds a few hundred
+            // pipelines (under 1 MiB) to Ocarina of Time's 7 GB, and rewriting all of it took
+            // 28 s at exit; those pipelines come back from the shader cache next time.
+            static const size_t min_growth = [] {
+                const char* value = std::getenv("LICHII_BIG_PIPELINE_CACHE_MIN_MIB");
+                return size_t{value != nullptr ? std::strtoull(value, nullptr, 10) : 256} << 20;
+            }();
             const size_t on_disk = vulkan_cache_bytes_on_disk.load();
-            if (skip_unchanged && on_disk != 0 && cache_size == on_disk &&
+            if (skip_unchanged && on_disk != 0 && cache_size >= on_disk &&
+                cache_size - on_disk < (std::max)(min_growth, size_t{1}) &&
                 std::filesystem::exists(filename)) {
                 file.close();
                 std::error_code remove_error;
                 std::filesystem::remove(temporary, remove_error);
                 LOG_INFO(Render_Vulkan,
-                         "Vulkan driver pipeline cache unchanged ({} MiB), not written again",
-                         cache_size >> 20);
+                         "Vulkan driver pipeline cache {} ({} MiB, {} KiB more), not written "
+                         "again",
+                         cache_size == on_disk ? "unchanged" : "barely grew", cache_size >> 20,
+                         (cache_size - on_disk) >> 10);
                 return true;
             }
             // One driver call copies the whole cache out (9 s for Intel's 7 GB cache of Ocarina

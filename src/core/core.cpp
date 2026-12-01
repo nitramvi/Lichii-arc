@@ -681,6 +681,14 @@ struct System::Impl {
     }
 
     void ShutdownMainProcess() {
+        // Each step's time in the log: an exit that took a minute said only that it moved.
+        auto step_begin = std::chrono::steady_clock::now();
+        const auto step_done = [&step_begin](std::string_view step) {
+            const auto now = std::chrono::steady_clock::now();
+            LOG_INFO(Core, "Shutdown: {} in {:.1f} s", step,
+                     std::chrono::duration<double>(now - step_begin).count());
+            step_begin = now;
+        };
         VideoCore::Nx2Debug::EndSession();
         debug_service.reset();
         SetShuttingDown(true);
@@ -718,6 +726,7 @@ struct System::Impl {
         kernel.CloseServices();
         applet_manager.DropPendingProcess();
         kernel.ShutdownCores();
+        step_done("guest cores stopped");
         // Each step done tells the frontend the teardown still moves (see
         // Common::ShutdownProgress); the GPU's (pipeline caches) reports its own steps.
         Common::NoteShutdownProgress();
@@ -727,14 +736,18 @@ struct System::Impl {
         core_timing.ClearPendingEvents();
         app_loader.reset();
         Common::NoteShutdownProgress();
+        step_done("services and loader closed");
         audio_core.reset();
         Common::NoteShutdownProgress();
+        step_done("audio closed");
         gpu_core.reset();
         Common::NoteShutdownProgress();
+        step_done("GPU closed");
         host1x_core.reset();
         perf_stats.reset();
         cpu_manager.Shutdown();
         debugger.reset();
+        step_done("host1x and CPU manager closed");
         {
             // The general channel's event is a kernel object made on first use. Left for ~Impl,
             // it closed at exit() on a kernel already shut down (SIGSEGV in KAutoObject::Close).
@@ -744,6 +757,7 @@ struct System::Impl {
             general_channel_context.reset();
         }
         kernel.Shutdown();
+        step_done("kernel closed");
         stop_event = {};
         Network::RestartSocketOperations();
 
@@ -764,6 +778,7 @@ struct System::Impl {
         }
 
         Settings::values.UpdateRescalingInfo(0);
+        step_done("guest memory released");
         LOG_DEBUG(Core, "Shutdown OK");
     }
 
