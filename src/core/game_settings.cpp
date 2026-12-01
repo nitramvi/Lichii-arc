@@ -148,6 +148,13 @@ void LoadOverrides(std::uint64_t program_id, const VideoCore::RendererBase& rend
                 Settings::values.force_reactive_flushing = true;
             }
             break;
+        case TitleID::PokemonPokopia:
+            // LICHII_GAME_FIXES=1 (Orchid e348410fa2, 7743cdc800): the read traps that replace
+            // reactive flushing miss GPU writes the game reads back for its sky (black sky).
+            if (const char* value = std::getenv("LICHII_GAME_FIXES"); value && value[0] == '1') {
+                Settings::values.force_reactive_flushing = true;
+            }
+            break;
         default:
             break;
     }

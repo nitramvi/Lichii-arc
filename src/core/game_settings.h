@@ -48,6 +48,7 @@ enum class TitleID : std::uint64_t {
     DuskbloodsNetworkTest = 0x0400D1D02399A000ULL,
     DonkeyKongBananza = 0x040074A01BF12000ULL,
     KirbyForgottenLandNs2e = 0x04004D300C5AE001ULL,
+    PokemonPokopia = 0x0400A3A01EE4C000ULL,
 };
 
 struct EnvironmentInfo {
