@@ -178,6 +178,9 @@ public:
     /// which posted dispatches it has not recorded yet would outlive.
     [[nodiscard]] ComputePipeline* UnlentComputePipeline(u64& native_key);
 
+    /// LICHII_DUMP_COMPUTE: writes a listed compute program's SPIR-V and shape to the log folder.
+    void MaybeDumpCompute(const ComputePipelineCacheKey& key, const ShaderInfo* shader);
+
     /// Whether a Switch 2 dispatch whose compute pipeline is still building is skipped instead
     /// of waiting for the build, as native_async_draws decides for draws. Skipping leaves the
     /// dispatch's outputs as they are, which costs a frame of its work only when shaders wrote

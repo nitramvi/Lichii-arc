@@ -116,7 +116,9 @@ REM      fraccion del destino del juego (0.833 = 1600x900 en vez de 1920x1080) y
 REM      escritura lo estira con bilineal. FSR 4 cuesta ~7 ms por cuadro a 1080p en la Claw y
 REM      baja con los pixeles de salida (~30 %% menos a 1600x900). Si se ve muy blando: 0 (apagado).
 REM      30/11 noche (punto 2 del plan, pedido de Pedro): FSR 4 a 1080p completo (0 = apagado).
-set "LICHII_OOT_UPSCALE_OUT=0"
+REM      02/12 (traza en Kokiri): a 1080p completo FSR 4 costaba 7,1 ms contra 5,2 a 0.833 y
+REM      Pedro no noto mas nitidez jugando: vuelve a 0.833.
+set "LICHII_OOT_UPSCALE_OUT=0.833"
 REM 25) (25/11) TEXTURAS ASTC EN SEGUNDO PLANO: en vez de convertirlas en la GPU en el cuadro que las usa
 REM      (congelones al entrar por primera vez a una zona), se decodifican en hilos del procesador y aparecen
 REM      unos cuadros despues. Para volver al modo anterior: 0.
@@ -260,11 +262,11 @@ REM        (el log dice "re-compressed to BC3"); ahora en UN solo paso de GPU en
 REM        RGBA8 y despues comprimir. Menos tiron al entrar a zonas nuevas. Texturas raras -> 0.
 REM      - EDEN_NX2_LAYER_UPLOAD_MIB=32 (upstream #2613): de un array de texturas grande se sube solo
 REM        la capa que cambio, no el array entero.
-REM      - LSFG con flujo al 75% (antes automatico = 100%): la generacion de cuadros cuesta ~2,3 ms;
+REM      - LSFG con flujo al 50% (02/12; antes 75%, y automatico = 100%; costaba 1,6 ms): la generacion de cuadros cuesta ~2,3 ms;
 REM        al 75% deberia bajar ~0,5-1 ms. Si los cuadros generados se ven peor, borrar esta linea.
 set "EDEN_NX2_ASTC_FUSED=1"
 set "EDEN_NX2_LAYER_UPLOAD_MIB=32"
-powershell -NoProfile -Command "$f='user\config\qt-config.ini'; (Get-Content $f) -replace '^frame_gen_flow_scale_auto\\default=.*','frame_gen_flow_scale_auto\default=false' -replace '^frame_gen_flow_scale_auto=.*','frame_gen_flow_scale_auto=false' -replace '^frame_gen_flow_scale\\default=.*','frame_gen_flow_scale\default=false' -replace '^frame_gen_flow_scale=.*','frame_gen_flow_scale=75' | Set-Content $f"
+powershell -NoProfile -Command "$f='user\config\qt-config.ini'; (Get-Content $f) -replace '^frame_gen_flow_scale_auto\\default=.*','frame_gen_flow_scale_auto\default=false' -replace '^frame_gen_flow_scale_auto=.*','frame_gen_flow_scale_auto=false' -replace '^frame_gen_flow_scale\\default=.*','frame_gen_flow_scale\default=false' -replace '^frame_gen_flow_scale=.*','frame_gen_flow_scale=50' | Set-Content $f"
 REM 36) (30/11 noche) Punto 3 del plan: OCCLUSION FLAGS (port de Fritchii). OoT hace cientos de
 REM      dibujos por cuadro solo para preguntar "se ve algo de esto?" (soles, luces, objetos tapados).
 REM      Cada uno usaba una consulta de la GPU; ahora los que no pintan nada escriben una marca en
@@ -313,6 +315,10 @@ set "LICHII_BIG_PIPELINE_CACHE=1"
 REM      LICHII_MACRO_SPLIT: si una tanda de comandos arranca otra macro de la GPU, termina la
 REM      anterior en vez de pasarle los parametros de la siguiente (Kirby). De Orchid/Eglantine.
 set "LICHII_MACRO_SPLIT=1"
+REM 42) (02/12) Volcado de los dispatches de compute mas caros de Kokiri (traza del 02/12): el de
+REM      2 ms por cuadro y los dos siguientes. Escribe lichii-compute-<hash>.spv/.txt/.env en
+REM      user\log la primera vez que el juego los usa (una sola vez, no cambia nada del juego).
+set "LICHII_DUMP_COMPUTE=1e1964184a291f00,6f9eacb79dad199c,e2ce39e630ce65f3"
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.

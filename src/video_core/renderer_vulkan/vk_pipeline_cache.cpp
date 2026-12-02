@@ -1612,6 +1612,75 @@ bool PipelineCache::StaleNullPointerSlot(const ComputePipelineCacheEntry& entry)
     return false;
 }
 
+void PipelineCache::MaybeDumpCompute(const ComputePipelineCacheKey& key,
+                                     const ShaderInfo* shader) {
+    // LICHII_DUMP_COMPUTE=<hash>[,<hash>...] (s6 hashes of the GPU trace): writes the program's
+    // SPIR-V, its environment and its dispatch shape to the log folder, to look at what an
+    // expensive game dispatch does.
+    static const std::string dump_list = [] {
+        const char* value = std::getenv("LICHII_DUMP_COMPUTE");
+        return value ? std::string{value} : std::string{};
+    }();
+    if (dump_list.empty() ||
+        dump_list.find(fmt::format("{:016x}", key.unique_hash)) == std::string::npos) {
+        return;
+    }
+    {
+        static std::mutex dumped_mutex;
+        static std::unordered_set<u64> dumped;
+        bool first = false;
+        {
+            std::scoped_lock lock{dumped_mutex};
+            first = dumped.insert(key.unique_hash).second;
+        }
+        if (first) {
+            try {
+                const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
+                ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base,
+                                       kepler_compute->launch_description.program_start,
+                                       shader->lowered_native};
+                env.SetCachedSize(shader->size_bytes);
+                std::shared_ptr<ShaderPools> dump_pools = TakeSparePools();
+                SCOPE_EXIT {
+                    ReturnPools(std::move(dump_pools));
+                };
+                Shader::Maxwell::Flow::CFG cfg{env, dump_pools->flow_block, env.StartAddress()};
+                auto program{TranslateProgram(dump_pools->inst, dump_pools->block, env, cfg,
+                                              host_info)};
+                const std::vector<u32> spirv = EmitSPIRV(profile, program);
+                const auto base = Common::FS::GetEdenPath(Common::FS::EdenPath::LogDir) /
+                                  fmt::format("lichii-compute-{:016x}", key.unique_hash);
+                std::ofstream spv{std::filesystem::path{base}.concat(".spv"), std::ios::binary};
+                spv.write(reinterpret_cast<const char*>(spirv.data()),
+                          static_cast<std::streamsize>(spirv.size() * sizeof(u32)));
+                if (env.CanBeSerialized()) {
+                    std::ofstream env_file{std::filesystem::path{base}.concat(".env"),
+                                           std::ios::binary};
+                    env.Serialize(env_file, host_info.EnvironmentReadProperties());
+                }
+                const auto& qmd = kepler_compute->launch_description;
+                std::ofstream text{std::filesystem::path{base}.concat(".txt")};
+                text << fmt::format(
+                    "shader {:016x} pipeline {:016x}\nworkgroup {}x{}x{} grid {}x{}x{}\n"
+                    "shared memory {} bytes, local memory {} bytes\n"
+                    "storage buffers {} images {} textures {} constant buffer mask {:#x}\n",
+                    key.unique_hash, key.Hash(), program.workgroup_size[0],
+                    program.workgroup_size[1], program.workgroup_size[2],
+                    u32{qmd.grid_dim_x}, u32{qmd.grid_dim_y}, u32{qmd.grid_dim_z},
+                    program.shared_memory_size, program.local_memory_size,
+                    program.info.storage_buffers_descriptors.size(),
+                    program.info.image_descriptors.size(),
+                    program.info.texture_descriptors.size(), program.info.constant_buffer_mask);
+                LOG_INFO(Render_Vulkan, "LICHII_DUMP_COMPUTE: wrote {}.spv ({} words)",
+                         Common::FS::PathToUTF8String(base), spirv.size());
+            } catch (const std::exception& error) {
+                LOG_ERROR(Render_Vulkan, "LICHII_DUMP_COMPUTE {:016x} failed: {}",
+                          key.unique_hash, error.what());
+            }
+        }
+    }
+}
+
 ComputePipeline* PipelineCache::CurrentComputePipeline(u64& native_key) {
     VideoCommon::GpuSplit::BackOwned("PipelineCache::CurrentComputePipeline");
 
@@ -1690,6 +1759,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(u64& native_key) {
             is_new ? VideoCommon::StutterTrace::Lookup::ComputeNew
                    : VideoCommon::StutterTrace::Lookup::ComputePrebuilt);
     }
+    MaybeDumpCompute(key, shader);
     return entry.Get(kepler_compute->IsNativeMode(),
                      kepler_compute->regs.code_loc.Address() + qmd.program_start, key);
 }
@@ -1721,6 +1791,7 @@ ComputePipeline* PipelineCache::UnlentComputePipeline(u64& native_key) {
     if (VideoCommon::StutterTrace::Enabled() && !std::exchange(entry.used, true)) {
         VideoCommon::StutterTrace::CountLookup(VideoCommon::StutterTrace::Lookup::ComputePrebuilt);
     }
+    MaybeDumpCompute(key, shader);
     return entry.pipeline.get();
 }
 
