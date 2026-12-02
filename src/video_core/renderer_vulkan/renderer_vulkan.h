@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "common/lichii_shutdown_stamp.h"
 #include <chrono>
 
 #include <memory>
@@ -139,17 +140,23 @@ private:
 
     vk::SurfaceKHR surface;
 
+    Common::ShutdownStamp stamp_device{"Vulkan device"};
     Device device;
+    Common::ShutdownStamp stamp_allocator{"memory allocator"};
     MemoryAllocator memory_allocator;
     StateTracker state_tracker;
+    Common::ShutdownStamp stamp_scheduler{"scheduler"};
     Scheduler scheduler;
+    Common::ShutdownStamp stamp_present{"swapchain, present and blits"};
     Swapchain swapchain;
     PresentManager present_manager;
     BlitScreen blit_swapchain;
     BlitScreen blit_capture;
     BlitScreen blit_applet;
     BlitScreen blit_ring;
+    Common::ShutdownStamp stamp_rasterizer{"rasterizer (texture, buffer and pipeline caches)"};
     RasterizerVulkan rasterizer;
+    Common::ShutdownStamp stamp_frames{"frames and frame generation"};
 #ifdef HAS_LSFG
     FrameGen frame_gen;
 #endif

@@ -325,6 +325,9 @@ REM      (Arc, AMD y NVIDIA lo tienen). Todos los juegos que suman floats asi. L
 REM      usan se traducen de nuevo una vez (puede haber un tironcito al entrar). Si algo se ve
 REM      raro (iluminacion, exposicion): poner 0.
 set "LICHII_FLOAT_ATOMIC_ADD=1"
+REM 44) (02/12) LICHII_THREAD_CPU: cada 10 s el log dice cuanto procesador usa cada hilo del
+REM      emulador (100 = un nucleo entero). Desde el build 151 OoT esta limitado por el procesador.
+set "LICHII_THREAD_CPU=1"
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.

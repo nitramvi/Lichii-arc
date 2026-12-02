@@ -12,6 +12,7 @@
 #include <string>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,7 @@
 #include <powerbase.h>
 #include <winioctl.h>
 #include <setupapi.h>
+#include <tlhelp32.h>
 #include <batclass.h>
 #pragma comment(lib, "pdh.lib")
 #pragma comment(lib, "powrprof.lib")
@@ -589,6 +591,92 @@ void TelemetryThread() {
         g_window.zone_temp_max = std::max(g_window.zone_temp_max, zone_max);
     }
 }
+
+/// LICHII_THREAD_CPU=1: every 10 s, the emulator's busiest threads by name, in percent of one
+/// core (100 = a whole core), to see which thread a CPU-bound game waits on.
+void ThreadCpuThread() {
+    using GetDescriptionFn = HRESULT(WINAPI*)(HANDLE, PWSTR*);
+    const auto get_description = reinterpret_cast<GetDescriptionFn>(reinterpret_cast<void*>(
+        GetProcAddress(GetModuleHandleW(L"KernelBase.dll"), "GetThreadDescription")));
+    const DWORD process = GetCurrentProcessId();
+    struct Sample {
+        std::string name;
+        u64 cpu_100ns{};
+    };
+    std::unordered_map<DWORD, Sample> previous;
+    auto previous_time = std::chrono::steady_clock::now();
+    while (true) {
+        std::this_thread::sleep_for(std::chrono::seconds{10});
+        std::unordered_map<DWORD, Sample> current;
+        const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snapshot == INVALID_HANDLE_VALUE) {
+            continue;
+        }
+        THREADENTRY32 entry{.dwSize = sizeof(THREADENTRY32)};
+        for (BOOL more = Thread32First(snapshot, &entry); more;
+             more = Thread32Next(snapshot, &entry)) {
+            if (entry.th32OwnerProcessID != process) {
+                continue;
+            }
+            const HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE,
+                                             entry.th32ThreadID);
+            if (!thread) {
+                continue;
+            }
+            FILETIME created, exited, kernel, user;
+            if (GetThreadTimes(thread, &created, &exited, &kernel, &user)) {
+                Sample sample;
+                sample.cpu_100ns = ((u64{kernel.dwHighDateTime} << 32) | kernel.dwLowDateTime) +
+                                   ((u64{user.dwHighDateTime} << 32) | user.dwLowDateTime);
+                PWSTR description = nullptr;
+                if (get_description && SUCCEEDED(get_description(thread, &description)) &&
+                    description) {
+                    for (const wchar_t* c = description; *c; ++c) {
+                        sample.name.push_back(*c < 128 ? static_cast<char>(*c) : '?');
+                    }
+                    LocalFree(description);
+                }
+                if (sample.name.empty()) {
+                    sample.name = "unnamed";
+                }
+                current.emplace(entry.th32ThreadID, std::move(sample));
+            }
+            CloseHandle(thread);
+        }
+        CloseHandle(snapshot);
+        const auto now = std::chrono::steady_clock::now();
+        const double elapsed_100ns =
+            std::chrono::duration<double>(now - previous_time).count() * 1e7;
+        std::unordered_map<std::string, std::pair<double, u32>> by_name;
+        for (const auto& [id, sample] : current) {
+            const auto it = previous.find(id);
+            const u64 before = it != previous.end() ? it->second.cpu_100ns : 0;
+            auto& total = by_name[sample.name];
+            total.first += 100.0 * static_cast<double>(sample.cpu_100ns - before) / elapsed_100ns;
+            ++total.second;
+        }
+        std::vector<std::pair<std::string, std::pair<double, u32>>> sorted(by_name.begin(),
+                                                                          by_name.end());
+        std::ranges::sort(sorted, [](const auto& a, const auto& b) {
+            return a.second.first > b.second.first;
+        });
+        std::string line;
+        double total_pct = 0;
+        for (const auto& [name, value] : sorted) {
+            total_pct += value.first;
+        }
+        for (size_t i = 0; i < sorted.size() && i < 14; ++i) {
+            const auto& [name, value] = sorted[i];
+            line += value.second > 1 ? fmt::format(" {}x{}={:.0f}", name, value.second,
+                                                   value.first)
+                                     : fmt::format(" {}={:.0f}", name, value.first);
+        }
+        LOG_INFO(Common, "LICHII_THREAD_CPU total={:.0f}% threads={}:{}", total_pct,
+                 current.size(), line);
+        previous = std::move(current);
+        previous_time = now;
+    }
+}
 #endif
 } // Anonymous namespace
 
@@ -610,6 +698,12 @@ void StartTelemetry() {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
             TelemetryThread();
         }}.detach();
+        if (const char* value = std::getenv("LICHII_THREAD_CPU"); value && value[0] == '1') {
+            std::thread{[] {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+                ThreadCpuThread();
+            }}.detach();
+        }
     });
 #endif
 }

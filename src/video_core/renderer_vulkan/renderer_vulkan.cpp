@@ -296,7 +296,11 @@ RendererVulkan::~RendererVulkan() {
 #ifdef HAS_FLYHIGH
     frame_gen.DrainFlyHighSubmissions();
 #endif
+    const auto idle_begin = std::chrono::steady_clock::now();
     void(device.GetLogical().WaitIdle());
+    LOG_INFO(Render_Vulkan, "Shutdown: renderer waited {:.1f} s for the GPU to idle",
+             std::chrono::duration<double>(std::chrono::steady_clock::now() - idle_begin).count());
+    Common::ShutdownStamp::Start();
 }
 
 void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebuffers) {
