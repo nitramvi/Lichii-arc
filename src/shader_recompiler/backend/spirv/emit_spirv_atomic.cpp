@@ -381,6 +381,20 @@ Id EmitStorageAtomicExchange32x2(EmitContext& ctx, const IR::Value& binding,
 
 Id EmitStorageAtomicAddF32(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                            Id value) {
+    if (ctx.profile.support_float32_atomic_add && ctx.profile.support_descriptor_aliasing) {
+        // Sirit has no OpAtomicFAddEXT: OpAtomicFMaxEXT has the same operands and becomes it in
+        // RewriteOpcodes once the module is assembled.
+        const Id pointer{StoragePointer(ctx, ctx.storage_types.F32, &StorageDefinitions::F32,
+                                        binding, offset, sizeof(f32))};
+        if (!std::exchange(ctx.float_atomic_add_declared, true)) {
+            ctx.AddCapability(spv::Capability::AtomicFloat32AddEXT);
+            ctx.AddExtension("SPV_EXT_shader_atomic_float_add");
+        }
+        const auto [scope, semantics]{AtomicArgs(ctx)};
+        const Id result{ctx.OpAtomicFMax(ctx.F32[1], pointer, scope, semantics, value)};
+        ctx.opcode_rewrites.emplace_back(result.value, spv::Op::OpAtomicFAddEXT);
+        return result;
+    }
     const Id ssbo{ctx.ssbos[binding.U32()].U32};
     const Id base_index{StorageIndex(ctx, offset, sizeof(u32))};
     return ctx.OpFunctionCall(ctx.F32[1], ctx.f32_add_cas, base_index, value, ssbo);

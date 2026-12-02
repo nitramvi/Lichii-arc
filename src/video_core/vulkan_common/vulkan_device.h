@@ -83,6 +83,7 @@ VK_DEFINE_HANDLE(VmaPool)
     FEATURE(EXT, Robustness2, ROBUSTNESS_2, robustness2)                                           \
     FEATURE(EXT, TexelBufferAlignment, TEXEL_BUFFER_ALIGNMENT, texel_buffer_alignment)             \
     FEATURE(EXT, ShaderFloat8, SHADER_FLOAT8, shader_float8)                                       \
+    FEATURE(EXT, ShaderAtomicFloat, SHADER_ATOMIC_FLOAT, shader_atomic_float)                      \
     FEATURE(EXT, TransformFeedback, TRANSFORM_FEEDBACK, transform_feedback)                        \
     FEATURE(EXT, VertexInputDynamicState, VERTEX_INPUT_DYNAMIC_STATE, vertex_input_dynamic_state)  \
     FEATURE(KHR, CooperativeMatrix, COOPERATIVE_MATRIX, cooperative_matrix)                        \
@@ -1125,6 +1126,12 @@ FN_MAX_LIMIT_LIST
     bool SupportsTransformFeedbackProvokingVertexPreservation() const {
         return extensions.provoking_vertex &&
                features.provoking_vertex.transformFeedbackPreservesProvokingVertex;
+    }
+
+    /// LICHII_FLOAT_ATOMIC_ADD: storage buffer float atomic add in hardware.
+    bool IsShaderFloat32AtomicAddSupported() const {
+        return extensions.shader_atomic_float &&
+               features.shader_atomic_float.shaderBufferFloat32AtomicAdd;
     }
 
     /// Returns true if the device supports VK_KHR_shader_atomic_int64.

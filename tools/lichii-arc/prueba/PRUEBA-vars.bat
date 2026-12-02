@@ -319,6 +319,12 @@ REM 42) (02/12) Volcado de los dispatches de compute mas caros de Kokiri (traza 
 REM      2 ms por cuadro y los dos siguientes. Escribe lichii-compute-<hash>.spv/.txt/.env en
 REM      user\log la primera vez que el juego los usa (una sola vez, no cambia nada del juego).
 set "LICHII_DUMP_COMPUTE=1e1964184a291f00,6f9eacb79dad199c,e2ce39e630ce65f3"
+REM 43) (02/12) LICHII_FLOAT_ATOMIC_ADD: el dispatch de 2 ms de Kokiri suma la cubemap 64x64 con
+REM      sumas atomicas de float hechas con un bucle de reintentos; con esto van por hardware
+REM      (Arc, AMD y NVIDIA lo tienen). Todos los juegos que suman floats asi. Los shaders que lo
+REM      usan se traducen de nuevo una vez (puede haber un tironcito al entrar). Si algo se ve
+REM      raro (iluminacion, exposicion): poner 0.
+set "LICHII_FLOAT_ATOMIC_ADD=1"
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.

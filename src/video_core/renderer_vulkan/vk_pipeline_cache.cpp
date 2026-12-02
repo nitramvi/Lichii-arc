@@ -1056,6 +1056,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         .support_demote_to_helper_invocation =
             device.IsExtShaderDemoteToHelperInvocationSupported(),
         .support_int64_atomics = device.IsExtShaderAtomicInt64Supported(),
+        .support_float32_atomic_add = device.IsShaderFloat32AtomicAddSupported(),
         .support_shared_int64_atomics = device.IsSharedInt64AtomicsSupported(),
         .support_derivative_control = true,
         .support_geometry_shader_passthrough = device.IsNvGeometryShaderPassthroughSupported(),
@@ -4186,6 +4187,14 @@ ComputePipelineCacheEntry PipelineCache::CreatePrecompiledComputePipeline(
             if (!Shader::DeserializeInfo(in, info)) {
                 if (!first_reason) {
                     first_reason = "infos unreadable or with layer emulation";
+                }
+                continue;
+            }
+            if (info.uses_atomic_f32_add && profile.support_float32_atomic_add &&
+                profile.support_descriptor_aliasing) {
+                // Prepared with a compare-exchange loop: translated again to add in hardware.
+                if (!first_reason) {
+                    first_reason = "float atomic add prepared as a loop";
                 }
                 continue;
             }

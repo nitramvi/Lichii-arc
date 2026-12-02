@@ -2439,6 +2439,21 @@ bool Device::GetSuitability(bool requires_swapchain) {
 }
 
 void Device::RemoveUnsuitableExtensions() {
+    // VK_EXT_shader_atomic_float, with LICHII_FLOAT_ATOMIC_ADD=1 only (off by default): guest
+    // float atomic adds to storage buffers become one hardware atomic instead of a
+    // compare-exchange loop. Ocarina of Time's 64x64 cube map sum (four atomics per warp from
+    // 24,576 threads) took 2 ms of every frame on Arc 140V retrying the loop.
+    if (extensions.shader_atomic_float) {
+        const char* value = std::getenv("LICHII_FLOAT_ATOMIC_ADD");
+        const bool wanted = value != nullptr && value[0] == '1';
+        if (!wanted || !features.shader_atomic_float.shaderBufferFloat32AtomicAdd) {
+            RemoveExtensionFeature(extensions.shader_atomic_float, features.shader_atomic_float,
+                                   VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
+        } else {
+            LOG_INFO(Render_Vulkan, "LICHII_FLOAT_ATOMIC_ADD: storage buffer float atomic add "
+                                    "in hardware");
+        }
+    }
     // VK_EXT_image_compression_control: only to create colour images without DCC on RADV before
     // GFX10 (wave64 only). There DCC is never compressed in the GENERAL layout Lichii keeps its
     // images in, and each copy's TRANSFER_SRC/DST -> GENERAL transition decompresses the whole
