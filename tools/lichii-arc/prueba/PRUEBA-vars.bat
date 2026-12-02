@@ -328,6 +328,11 @@ set "LICHII_FLOAT_ATOMIC_ADD=1"
 REM 44) (02/12) LICHII_THREAD_CPU: cada 10 s el log dice cuanto procesador usa cada hilo del
 REM      emulador (100 = un nucleo entero). Desde el build 151 OoT esta limitado por el procesador.
 set "LICHII_THREAD_CPU=1"
+REM 45) (02/12) Pruebas de esperas (apagadas aca; las prenden PRUEBA-precision.bat y
+REM      PRUEBA-sinreactivo.bat). LICHII_GPU_ACCURACY=low baja la precision de GPU a Baja solo
+REM      en esa sesion, sin tocar la configuracion guardada. EDEN_NX2_NO_REACTIVE=1 saca las
+REM      trampas de lectura de los juegos de Switch 2 (puede haber datos viejos: algo raro en
+REM      pantalla). Miden si las esperas a la GPU (buffer, query, texture) son el freno.
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.

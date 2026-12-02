@@ -26,6 +26,7 @@
 #include "video_core/oot_network.h"
 #include "video_core/rasterizer_interface.h"
 #include "video_core/renderer_vulkan/blit_image.h"
+#include "common/lichii_shutdown_stamp.h"
 #include "video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "video_core/renderer_vulkan/vk_descriptor_buffer.h"
 #include "video_core/renderer_vulkan/vk_descriptor_pool.h"
@@ -409,13 +410,22 @@ private:
     BlitImageHelper blit_image;
     RenderPassCache render_pass_cache;
 
+    // Each stamp logs, at shutdown, how long the members declared after it took to destroy.
+    Common::ShutdownStamp stamp_texture_runtime{"texture cache runtime"};
     TextureCacheRuntime texture_cache_runtime;
+    Common::ShutdownStamp stamp_texture_cache{"texture cache"};
     TextureCache texture_cache;
+    Common::ShutdownStamp stamp_buffer_runtime{"buffer cache runtime"};
     BufferCacheRuntime buffer_cache_runtime;
+    Common::ShutdownStamp stamp_buffer_cache{"buffer cache"};
     BufferCache buffer_cache;
+    Common::ShutdownStamp stamp_query_runtime{"query cache runtime"};
     QueryCacheRuntime query_cache_runtime;
+    Common::ShutdownStamp stamp_query_cache{"query cache"};
     QueryCache query_cache;
+    Common::ShutdownStamp stamp_pipeline_cache{"pipeline cache"};
     PipelineCache pipeline_cache;
+    Common::ShutdownStamp stamp_rasterizer_rest{"rasterizer members after the pipeline cache"};
     AccelerateDMA accelerate_dma;
     FenceManager fence_manager;
     FrameDump frame_dump;

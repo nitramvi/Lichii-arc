@@ -276,6 +276,16 @@ bool GetDebugKnobAt(u8 i) {
 
 void UpdateGPUAccuracy() {
     values.current_gpu_accuracy = values.gpu_accuracy.GetValue();
+    // LICHII_GPU_ACCURACY=low lowers the accuracy for this run only (the saved setting is not
+    // touched), to measure what the High level's waits on the GPU cost. Off by default.
+    static const bool force_low = [] {
+        const char* value = std::getenv("LICHII_GPU_ACCURACY");
+        return value != nullptr && (value[0] == 'l' || value[0] == 'L' || value[0] == '0');
+    }();
+    if (force_low && values.current_gpu_accuracy != GpuAccuracy::Low) {
+        values.current_gpu_accuracy = GpuAccuracy::Low;
+        LOG_INFO(Config, "LICHII_GPU_ACCURACY: GPU accuracy lowered to Low for this run");
+    }
 }
 
 bool IsGPULevelHigh() {

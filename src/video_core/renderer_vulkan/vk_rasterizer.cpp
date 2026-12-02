@@ -683,6 +683,7 @@ RasterizerVulkan::~RasterizerVulkan() {
     scheduler.WaitWorker();
     scheduler.Finish();
     buffer_cache_runtime.ClearMultiRangeBuffers();
+    Common::ShutdownStamp::Start();
 }
 
 GraphicsPipeline* RasterizerVulkan::TakeReusableDraw(bool is_indexed, bool is_indirect) {
