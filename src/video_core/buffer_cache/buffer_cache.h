@@ -3669,7 +3669,11 @@ bool BufferCache<P>::Nx2CopyListPages(u64 tick) {
                 .size = end - begin,
             };
             buffer.MarkUsage(copy.src_offset, copy.size);
-            runtime.CopyBuffer(staging.buffer, buffer, std::span{&copy, 1}, true);
+            // One barrier pair for the batch: its pages and their staging copies don't overlap.
+            if (!recorded) {
+                runtime.PreCopyBarrier();
+            }
+            runtime.CopyBuffer(staging.buffer, buffer, std::span{&copy, 1}, false);
             recorded = true;
             std::scoped_lock lock{nx2_list_mutex};
             Nx2ListPage& entry = nx2_list_pages[page];
@@ -3683,6 +3687,7 @@ bool BufferCache<P>::Nx2CopyListPages(u64 tick) {
             entry.copy_end = static_cast<u32>(end - page);
         }
         if (recorded) {
+            runtime.PostCopyBarrier();
             runtime.HostReadBarrier();
         }
         nx2_list_copy_requests.clear();
