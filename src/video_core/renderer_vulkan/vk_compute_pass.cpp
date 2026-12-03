@@ -618,6 +618,16 @@ void QueryAvailabilityResolvePass::Resolve(VkBuffer dst_buffer, VkDeviceSize dst
     });
 }
 
+namespace {
+bool QueryScanSharedOnly() {
+    static const bool value = [] {
+        const char* env = std::getenv("LICHII_QUERY_SCAN_SHARED");
+        return env != nullptr && env[0] == '1';
+    }();
+    return value;
+}
+} // Anonymous namespace
+
 QueriesPrefixScanPass::QueriesPrefixScanPass(
     const Device& device_, Scheduler& scheduler_, DescriptorPool& descriptor_pool_,
     ComputePassDescriptorQueue& compute_pass_descriptor_queue_)
@@ -625,7 +635,11 @@ QueriesPrefixScanPass::QueriesPrefixScanPass(
           device_, scheduler_, descriptor_pool_, QUERIES_SCAN_DESCRIPTOR_SET_BINDINGS,
           QUERIES_SCAN_DESCRIPTOR_UPDATE_TEMPLATE, QUERIES_SCAN_BANK_INFO,
           COMPUTE_PUSH_CONSTANT_RANGE<sizeof(QueriesPrefixScanPushConstants)>,
-          device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_BASIC_BIT) &&
+          // LICHII_QUERY_SCAN_SHARED=1: the subgroup scan ties slots to local IDs but scans in
+          // lane order, which Vulkan does not promise to match (wrong per-slot sums); the
+          // shared-memory scan is right on every device (MythosOfs/orchid 866deca623).
+          !QueryScanSharedOnly() &&
+                  device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_BASIC_BIT) &&
                   device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) &&
                   device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_SHUFFLE_BIT) &&
                   device_.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT)
