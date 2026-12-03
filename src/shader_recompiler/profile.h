@@ -131,6 +131,12 @@ struct Profile {
     /// Without either, HMMA runs on 8x8x8 cooperative matrices through shared memory (Apple GPUs
     /// through MoltenVK)
     bool support_cooperative_hmma_8x8x8{};
+    /// LICHII_XMX_HMMA: without the paths above, HMMA runs through shared memory on K=16 tiles of
+    /// cooperative_tile_m x cooperative_tile_n with fp16 inputs and an fp32 accumulator (Intel
+    /// Xe2's matrix engines)
+    bool support_cooperative_hmma_wide_tiles{};
+    u32 cooperative_tile_m{};
+    u32 cooperative_tile_n{};
     /// The software HMMA reads its operands from shared memory instead of subgroup shuffles,
     /// where shuffles cost more (Apple GPUs through MoltenVK)
     bool software_hmma_through_shared_memory{};

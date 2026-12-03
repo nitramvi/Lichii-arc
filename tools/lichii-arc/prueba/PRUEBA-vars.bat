@@ -337,6 +337,10 @@ REM 46) (03/12) LICHII_QUERY_SCAN_SHARED: la suma de los resultados de las consu
 REM      en la GPU podia dar mal por posicion en algunas placas (orchid). Ahora usa la version que
 REM      anda bien en todas. Todos los juegos. Si algo aparece o desaparece raro: poner 0.
 set "LICHII_QUERY_SCAN_SHARED=1"
+REM 47) (03/12) LICHII_XMX_HMMA: las operaciones de matrices de las redes neuronales de los juegos
+REM      (en OoT, el escalador propio del juego) van por los motores de matrices de la Arc en vez
+REM      de imitarse con instrucciones comunes. Al arrancar se prueba contra el resultado exacto de
+REM      la consola; si no da igual, queda apagado solo. Apagado aca: lo prende PRUEBA-xmx.bat.
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.

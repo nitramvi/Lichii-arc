@@ -17,4 +17,8 @@ class Device;
 /// how many results differ from the software helper's on random halves.
 [[nodiscard]] bool TestCooperativeHmmaTiles(const Device& device);
 
+/// LICHII_XMX_HMMA: the same for K=16 tiles of m x n with an fp32 accumulator, in a pipeline with
+/// 32-lane subgroups as the game's.
+[[nodiscard]] bool TestCooperativeHmmaWideTiles(const Device& device, u32 m, u32 n);
+
 } // namespace Vulkan

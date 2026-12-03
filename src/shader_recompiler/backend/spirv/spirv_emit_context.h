@@ -172,6 +172,10 @@ struct CooperativeHmmaTypes {
     Id matrix_c{};
     Id matrix_f32{}; ///< The fp32 accumulator of 8x8 tiles, unset for the other shapes
     Id product{};    ///< The type multiply-adds return
+    /// LICHII_XMX_HMMA: rows and columns of the K=16 tiles (fp16 inputs, fp32 accumulator) HMMA
+    /// runs on through shared memory, or 0 for the other paths
+    u32 wide_m{};
+    u32 wide_n{};
 };
 
 class EmitContext final : public Sirit::Module {

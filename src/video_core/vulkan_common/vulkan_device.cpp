@@ -2861,8 +2861,76 @@ void Device::RemoveUnsuitableExtensions() {
         };
         fp8_matrix_shapes = has_fp32_result_shape(VK_COMPONENT_TYPE_FLOAT16_KHR) &&
                             has_fp32_result_shape(VK_COMPONENT_TYPE_FLOAT8_E4M3_EXT);
-        extensions.cooperative_matrix =
-            cooperative_hmma_16x8x16 || cooperative_hmma_16x16x16 || cooperative_hmma_8x8x8;
+        // Every shape the driver reports, to see what a GPU's matrix engines offer.
+        const auto component = [](VkComponentTypeKHR type) {
+            switch (type) {
+            case VK_COMPONENT_TYPE_FLOAT16_KHR:
+                return "f16";
+            case VK_COMPONENT_TYPE_FLOAT32_KHR:
+                return "f32";
+            case VK_COMPONENT_TYPE_SINT8_KHR:
+                return "s8";
+            case VK_COMPONENT_TYPE_UINT8_KHR:
+                return "u8";
+            case VK_COMPONENT_TYPE_SINT32_KHR:
+                return "s32";
+            case VK_COMPONENT_TYPE_UINT32_KHR:
+                return "u32";
+            default:
+                return "other";
+            }
+        };
+        for (const VkCooperativeMatrixPropertiesKHR& shape : shapes) {
+            LOG_INFO(Render_Vulkan,
+                     "Cooperative matrix shape {}x{}x{} A {} B {} C {} result {} scope {}{}",
+                     shape.MSize, shape.NSize, shape.KSize, component(shape.AType),
+                     component(shape.BType), component(shape.CType),
+                     component(shape.ResultType), static_cast<u32>(shape.scope),
+                     shape.saturatingAccumulation ? " saturating" : "");
+        }
+        // LICHII_XMX_HMMA: without the shapes above, HMMA runs through shared memory on K=16
+        // tiles of 8 or 16 rows and 8 or 16 columns with fp16 inputs and an fp32 accumulator
+        // (Intel Xe2: 8x16x16). The guest's 32-lane warp stays one subgroup; a startup self-test
+        // decides whether the driver runs these matrices so.
+        static const bool xmx_wanted = [] {
+            const char* value = std::getenv("LICHII_XMX_HMMA");
+            return value != nullptr && value[0] == '1';
+        }();
+        if (xmx_wanted && usable && !cooperative_hmma_16x8x16 && !cooperative_hmma_16x16x16 &&
+            !cooperative_hmma_8x8x8 && IsGuestWarpSizeSupported(VK_SHADER_STAGE_COMPUTE_BIT)) {
+            for (const u32 m : {16U, 8U}) {
+                for (const u32 n : {16U, 8U}) {
+                    const bool found = std::ranges::any_of(
+                        shapes, [=](const VkCooperativeMatrixPropertiesKHR& shape) {
+                            return shape.MSize == m && shape.NSize == n && shape.KSize == 16 &&
+                                   shape.AType == VK_COMPONENT_TYPE_FLOAT16_KHR &&
+                                   shape.BType == VK_COMPONENT_TYPE_FLOAT16_KHR &&
+                                   shape.CType == VK_COMPONENT_TYPE_FLOAT32_KHR &&
+                                   shape.ResultType == VK_COMPONENT_TYPE_FLOAT32_KHR &&
+                                   shape.saturatingAccumulation == VK_FALSE &&
+                                   shape.scope == VK_SCOPE_SUBGROUP_KHR;
+                        });
+                    if (found && cooperative_hmma_wide_m == 0) {
+                        cooperative_hmma_wide_m = m;
+                        cooperative_hmma_wide_n = n;
+                    }
+                }
+            }
+            LOG_INFO(Render_Vulkan, "LICHII_XMX_HMMA: {}",
+                     cooperative_hmma_wide_m != 0
+                         ? fmt::format("{}x{}x16 tiles with an fp32 accumulator",
+                                       cooperative_hmma_wide_m, cooperative_hmma_wide_n)
+                         : std::string{"no K=16 fp16 shape with an fp32 accumulator"});
+        } else if (xmx_wanted) {
+            LOG_INFO(Render_Vulkan,
+                     "LICHII_XMX_HMMA: not available (usable {}, 32-lane compute subgroups {}, "
+                     "another path {})",
+                     usable, IsGuestWarpSizeSupported(VK_SHADER_STAGE_COMPUTE_BIT),
+                     cooperative_hmma_16x8x16 || cooperative_hmma_16x16x16 ||
+                         cooperative_hmma_8x8x8);
+        }
+        extensions.cooperative_matrix = cooperative_hmma_16x8x16 || cooperative_hmma_16x16x16 ||
+                                        cooperative_hmma_8x8x8 || cooperative_hmma_wide_m != 0;
         features.cooperative_matrix.cooperativeMatrixRobustBufferAccess = VK_FALSE;
         RemoveExtensionFeatureIfUnsuitable(extensions.cooperative_matrix,
                                            features.cooperative_matrix,

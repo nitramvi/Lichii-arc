@@ -48,7 +48,9 @@ constexpr u32 COOPERATIVE_HMMA_TEST_LANE_WORDS = 10;
 
 /// The same for the 8x8 tile lowering, with one warp a workgroup: workgroup w reads and writes
 /// lanes 32w to 32w + 31 of the buffer, in the layout above.
-[[nodiscard]] std::vector<u32> EmitCooperativeHmmaTileTest(u32 spirv_version);
+/// With wide_m set, the LICHII_XMX_HMMA lowering on K=16 tiles of wide_m x wide_n instead.
+[[nodiscard]] std::vector<u32> EmitCooperativeHmmaTileTest(u32 spirv_version, u32 wide_m = 0,
+                                                           u32 wide_n = 0);
 
 /// Index the emulation writes for the vertices of a point or line past the primitive count. The
 /// vertex shader moves such a vertex outside the clip volume. (Triangles get 0 0 0 instead, a

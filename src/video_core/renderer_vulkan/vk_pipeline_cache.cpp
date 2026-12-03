@@ -830,6 +830,11 @@ vk::ShaderModule EmitComputeModule(const Device& device, const Shader::Profile& 
                                    std::span<const u32> reference = {},
                                    std::vector<u32>* code_out = nullptr) {
     const std::vector<u32> code{EmitComputeShader(profile, program, shader_hash, reference)};
+    if (profile.support_cooperative_hmma_wide_tiles && program.info.uses_cooperative_matrix) {
+        LOG_INFO(Render_Vulkan, "LICHII_XMX_HMMA: compute shader {:016x} runs HMMA on {}x{}x16 "
+                                "cooperative matrices",
+                 shader_hash, profile.cooperative_tile_m, profile.cooperative_tile_n);
+    }
     kept_spirv = Common::Compression::CompressDataZSTD(reinterpret_cast<const u8*>(code.data()),
                                                        code.size() * sizeof(u32), 1);
     device.SaveShader(code);
@@ -1129,13 +1134,26 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         !profile.support_cooperative_hmma && !profile.support_cooperative_hmma_16x16x16 &&
         device.GetVendorID() == APPLE_VENDOR_ID && device.IsCooperativeHmma8x8x8Supported() &&
         TestCooperativeHmmaTiles(device);
+    // LICHII_XMX_HMMA: K=16 tiles with an fp32 accumulator (Intel Xe2's matrix engines), checked
+    // bit for bit against Ampere's rounding at startup like the 8x8x8 tiles.
+    if (!profile.support_cooperative_hmma && !profile.support_cooperative_hmma_16x16x16 &&
+        !profile.support_cooperative_hmma_8x8x8 && device.GetCooperativeHmmaWideTileM() != 0) {
+        const u32 m = device.GetCooperativeHmmaWideTileM();
+        const u32 n = device.GetCooperativeHmmaWideTileN();
+        profile.support_cooperative_hmma_wide_tiles = TestCooperativeHmmaWideTiles(device, m, n);
+        if (profile.support_cooperative_hmma_wide_tiles) {
+            profile.cooperative_tile_m = m;
+            profile.cooperative_tile_n = n;
+        }
+    }
     // Ocarina's output network (145 HMMAs a thread): 47 ms a dispatch on an M4 Pro through
     // shuffles, 8 ms through shared memory.
     profile.software_hmma_through_shared_memory = device.IsMoltenVK() &&
                                                   device.GetVendorID() == APPLE_VENDOR_ID &&
                                                   !profile.support_cooperative_hmma &&
                                                   !profile.support_cooperative_hmma_16x16x16 &&
-                                                  !profile.support_cooperative_hmma_8x8x8;
+                                                  !profile.support_cooperative_hmma_8x8x8 &&
+                                                  !profile.support_cooperative_hmma_wide_tiles;
     if (profile.software_hmma_through_shared_memory) {
         LOG_INFO(Render_Vulkan, "Software guest tensor operations read shared memory");
     }
@@ -4206,6 +4224,14 @@ ComputePipelineCacheEntry PipelineCache::CreatePrecompiledComputePipeline(
             if (!Shader::DeserializeInfo(in, info)) {
                 if (!first_reason) {
                     first_reason = "infos unreadable or with layer emulation";
+                }
+                continue;
+            }
+            if (profile.support_cooperative_hmma_wide_tiles && !info.uses_cooperative_matrix) {
+                // LICHII_XMX_HMMA: a record prepared without it may hold the software HMMA, and
+                // nothing in it says so. Compute pipelines are translated again.
+                if (!first_reason) {
+                    first_reason = "XMX HMMA on: compute translated again";
                 }
                 continue;
             }

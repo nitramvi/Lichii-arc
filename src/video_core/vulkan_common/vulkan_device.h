@@ -822,6 +822,14 @@ FN_MAX_LIMIT_LIST
         return cooperative_hmma_8x8x8;
     }
 
+    /// LICHII_XMX_HMMA: rows and columns of the K=16 fp32-accumulator tiles HMMA may run on, or 0.
+    u32 GetCooperativeHmmaWideTileM() const {
+        return cooperative_hmma_wide_m;
+    }
+    u32 GetCooperativeHmmaWideTileN() const {
+        return cooperative_hmma_wide_n;
+    }
+
     /// Returns true if the device supports VK_KHR_shader_maximal_reconvergence.
     bool IsKhrShaderMaximalReconvergenceSupported() const {
         return extensions.shader_maximal_reconvergence &&
@@ -1592,6 +1600,8 @@ private:
     bool cooperative_hmma_16x8x16{};           ///< HMMA runs on the guest's matrix shape.
     bool cooperative_hmma_16x16x16{};          ///< HMMA runs on 16x16x16 matrices.
     bool cooperative_hmma_8x8x8{};             ///< HMMA runs on 8x8x8 matrices.
+    u32 cooperative_hmma_wide_m{};             ///< LICHII_XMX_HMMA tile rows, or 0.
+    u32 cooperative_hmma_wide_n{};             ///< LICHII_XMX_HMMA tile columns.
     bool fp8_matrix_shapes{}; ///< 16x16x16 FP16 and FP8 matrices with FP32 results (fsr4-vk).
     bool is_integrated{};                      ///< Is GPU an iGPU.
     bool is_virtual{};                         ///< Is GPU a virtual GPU.

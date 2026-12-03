@@ -232,7 +232,7 @@ struct Resources {
 /// Runs a test shader in its own submission over the words of one warp a workgroup. Throws when
 /// the GPU does not finish it in time, so the caller keeps the shader emulation.
 std::vector<u32> RunShader(const Device& device, std::span<const u32> code,
-                           std::vector<u32> words) {
+                           std::vector<u32> words, bool warp_subgroups = false) {
     const auto& logical = device.GetLogical();
     auto resources = std::make_unique<Resources>();
     auto& r = *resources;
@@ -267,13 +267,19 @@ std::vector<u32> RunShader(const Device& device, std::span<const u32> code,
         .pushConstantRangeCount = 0,
         .pPushConstantRanges = nullptr,
     });
+    // As the game's pipelines that use cooperative matrices: 32-lane subgroups, the guest's warp.
+    const VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT subgroup_size_ci{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT,
+        .pNext = nullptr,
+        .requiredSubgroupSize = GuestWarpSize,
+    };
     r.pipeline = logical.CreateComputePipeline(VkComputePipelineCreateInfo{
         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
         .stage{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-            .pNext = nullptr,
+            .pNext = warp_subgroups ? &subgroup_size_ci : nullptr,
             .flags = VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT,
             .stage = VK_SHADER_STAGE_COMPUTE_BIT,
             .module = *r.module,
@@ -455,7 +461,48 @@ bool RunTileTest(const Device& device) {
     return true;
 }
 
+bool RunWideTileTest(const Device& device, u32 m, u32 n) {
+    const std::vector<u32> code = Shader::Backend::SPIRV::EmitCooperativeHmmaTileTest(
+        device.SupportedSpirvVersion(), m, n);
+    std::vector<Matrices> warps{MakeRoundingMatrices(0x9e3779b9)};
+    for (u32 warp = 0; warp < RANDOM_TILE_WARPS; ++warp) {
+        warps.push_back(MakeRandomMatrices(0x2545f491 + warp * 0x6c8e9cf5));
+    }
+    const std::vector<u32> words = RunShader(device, code, WriteWarps(warps), true);
+    const auto [rounding_wrong, rounding_lanes] = CountWrong(warps[0], WarpWords(words, 0));
+    u32 random_wrong = 0;
+    for (size_t warp = 1; warp < warps.size(); ++warp) {
+        random_wrong += CountWrong(warps[warp], WarpWords(words, warp)).first;
+    }
+    const u32 random_results = RANDOM_TILE_WARPS * 16 * 8;
+    if (rounding_wrong != 0) {
+        LOG_WARNING(Render_Vulkan,
+                    "LICHII_XMX_HMMA: {}x{}x16 cooperative matrices give other results than the "
+                    "guest's HMMA ({} of 128 results in {} lanes; {} of {} on random halves): "
+                    "guest tensor operations stay in shader emulation",
+                    m, n, rounding_wrong, rounding_lanes, random_wrong, random_results);
+        return false;
+    }
+    LOG_INFO(Render_Vulkan,
+             "LICHII_XMX_HMMA: guest tensor operations run on {}x{}x16 cooperative matrices ({} "
+             "of {} results on random halves differ from the software helper)",
+             m, n, random_wrong, random_results);
+    return true;
+}
+
 } // Anonymous namespace
+
+bool TestCooperativeHmmaWideTiles(const Device& device, u32 m, u32 n) {
+    try {
+        return RunWideTileTest(device, m, n);
+    } catch (const std::exception& exception) {
+        LOG_WARNING(Render_Vulkan,
+                    "LICHII_XMX_HMMA: {}x{}x16 cooperative matrix self-test failed ({}): guest "
+                    "tensor operations stay in shader emulation",
+                    m, n, exception.what());
+        return false;
+    }
+}
 
 bool TestCooperativeHmma(const Device& device) {
     try {
