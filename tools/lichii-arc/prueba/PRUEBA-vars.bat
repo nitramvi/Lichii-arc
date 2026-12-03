@@ -333,6 +333,10 @@ REM      PRUEBA-sinreactivo.bat). LICHII_GPU_ACCURACY=low baja la precision de G
 REM      en esa sesion, sin tocar la configuracion guardada. EDEN_NX2_NO_REACTIVE=1 saca las
 REM      trampas de lectura de los juegos de Switch 2 (puede haber datos viejos: algo raro en
 REM      pantalla). Miden si las esperas a la GPU (buffer, query, texture) son el freno.
+REM 46) (03/12) LICHII_QUERY_SCAN_SHARED: la suma de los resultados de las consultas de oclusion
+REM      en la GPU podia dar mal por posicion en algunas placas (orchid). Ahora usa la version que
+REM      anda bien en todas. Todos los juegos. Si algo aparece o desaparece raro: poner 0.
+set "LICHII_QUERY_SCAN_SHARED=1"
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.
