@@ -648,6 +648,58 @@ constexpr std::array WONDER_60FPS_RECORDS{
     BuiltinPatchRecord{0x1BC04C, WONDER_RATE_60, WONDER_FALLBACK_LOAD},
 };
 
+// TotK Switch 2 Edition steps its world by whole vsyncs: s8 = 60 / rate * coefficient at
+// main+0x358468 and the global ratio 60 / rate * 0.5 at main+0x2C1DCFC, so above 60 fps it runs
+// fast. The step cave measures each frame with CNTPCT (clamped to 1/240-1/15 s, a gap over 0.25 s
+// keeping the last step, a quarter of each new sample added to the step) and gives both sites
+// the frame's real time in vsyncs; the first frame keeps the game's step. Both caves keep every
+// register and the flags. The sites are the TotK NS2E Recomp's totk.frameStep and
+// totk.globalRatio (TotK Recomp's set "realtime"). Source: the caves' assembly, linked at
+// main+0x2C9B3A0 (the zero padding after .text) with the step state at main+0x3C2AF00 (the last
+// BSS page, past the game's own BSS end at main+0x3C2A0A8).
+constexpr std::array<u8, 204> TOTK_FPS_STEP_CAVE{
+    0xE9, 0x2B, 0xBC, 0xA9, 0xEB, 0x33, 0x01, 0xA9, 0xE2, 0x0F, 0x02, 0x6D, 0xE4, 0x1B, 0x00,
+    0xFD, 0x0C, 0x42, 0x3B, 0xD5, 0x29, 0xE0, 0x3B, 0xD5, 0x6A, 0x7C, 0x00, 0xF0, 0x4A, 0x01,
+    0x3C, 0x91, 0x4B, 0x01, 0x40, 0xF9, 0x49, 0x01, 0x00, 0xF9, 0x8B, 0x03, 0x00, 0xB4, 0x2B,
+    0x01, 0x0B, 0xCB, 0x62, 0x01, 0x63, 0x9E, 0x0B, 0xE0, 0x3B, 0xD5, 0x63, 0x01, 0x63, 0x9E,
+    0x42, 0x18, 0x63, 0x1E, 0x42, 0x40, 0x62, 0x1E, 0x83, 0x03, 0x00, 0x1C, 0x40, 0x20, 0x23,
+    0x1E, 0xCC, 0x01, 0x00, 0x54, 0x43, 0x03, 0x00, 0x1C, 0x42, 0x68, 0x23, 0x1E, 0x23, 0x03,
+    0x00, 0x1C, 0x42, 0x78, 0x23, 0x1E, 0x03, 0x03, 0x00, 0x1C, 0x42, 0x08, 0x23, 0x1E, 0x43,
+    0x09, 0x40, 0xBD, 0x68, 0x20, 0x20, 0x1E, 0x80, 0x00, 0x00, 0x54, 0x42, 0x38, 0x23, 0x1E,
+    0x64, 0x02, 0x00, 0x1C, 0x42, 0x0C, 0x04, 0x1F, 0x42, 0x09, 0x00, 0xBD, 0x42, 0x09, 0x40,
+    0xBD, 0x48, 0x20, 0x20, 0x1E, 0x60, 0x00, 0x00, 0x54, 0x28, 0x08, 0x22, 0x1E, 0x02, 0x00,
+    0x00, 0x14, 0x08, 0x08, 0x21, 0x1E, 0x0C, 0x42, 0x1B, 0xD5, 0xE4, 0x1B, 0x40, 0xFD, 0xE2,
+    0x0F, 0x42, 0x6D, 0xEB, 0x33, 0x41, 0xA9, 0xE9, 0x2B, 0xC4, 0xA8, 0x06, 0x00, 0x00, 0x14,
+    0x00, 0x00, 0x80, 0x3E, 0x89, 0x88, 0x88, 0x3B, 0x89, 0x88, 0x88, 0x3D, 0x00, 0x00, 0x70,
+    0x42, 0x00, 0x00, 0x80, 0x3E, 0x1F, 0x20, 0x03, 0xD5
+};
+constexpr std::array<u8, 60> TOTK_FPS_RATIO_CAVE{
+    0xEA, 0x2F, 0xBE, 0xA9, 0xE2, 0x0B, 0x00, 0xFD, 0x0B, 0x42, 0x3B, 0xD5, 0x6A, 0x7C, 0x00,
+    0xF0, 0x4A, 0x01, 0x3C, 0x91, 0x42, 0x09, 0x40, 0xBD, 0x48, 0x20, 0x20, 0x1E, 0x60, 0x00,
+    0x00, 0x54, 0x20, 0x08, 0x22, 0x1E, 0x02, 0x00, 0x00, 0x14, 0x00, 0x08, 0x21, 0x1E, 0x0B,
+    0x42, 0x1B, 0xD5, 0xE2, 0x0B, 0x40, 0xFD, 0xEA, 0x2F, 0xC2, 0xA8, 0x1F, 0x20, 0x03, 0xD5
+};
+// fmul s8, s0, s1 ; tbz w9, #1 (main+0x358468), and fmul s0, s0, s1 ; str s0, [x8] (main+0x2C1DCFC).
+constexpr std::array<u8, 8> TOTK_FPS_STEP_SITE{0x08, 0x08, 0x21, 0x1E, 0xE9, 0x28, 0x08, 0x36};
+constexpr std::array<u8, 8> TOTK_FPS_RATIO_SITE{0x00, 0x08, 0x21, 0x1E, 0x00, 0x01, 0x00, 0xBD};
+constexpr std::array TOTK_FPS_HOOKS{
+    BuiltinPatchHook{"frame step", 0x3583C0, 0x200, TOTK_FPS_STEP_SITE, 0x2C9B3A0,
+                     TOTK_FPS_STEP_CAVE},
+    BuiltinPatchHook{"global ratio", 0x2C1DC98, 0x100, TOTK_FPS_RATIO_SITE, 0x2C9B470,
+                     TOTK_FPS_RATIO_CAVE},
+};
+// Above 60 fps a frame's step can be below FLT_EPSILON's worth of the equipment switch cooldown,
+// which the player update steps only while it is above FLT_EPSILON (TotK Recomp issue #18): its
+// floor becomes 0 (movi v1.2s, #0x34, lsl #24 -> movi d1, #0 at main+0x573158).
+constexpr std::array<u8, 4> TOTK_COOLDOWN_EPSILON{0x81, 0x66, 0x01, 0x0F};
+constexpr std::array<u8, 4> TOTK_COOLDOWN_ZERO{0x01, 0xE4, 0x00, 0x2F};
+constexpr std::array TOTK_FPS_RECORDS{
+    BuiltinPatchRecord{0x573158, TOTK_COOLDOWN_ZERO, TOTK_COOLDOWN_EPSILON},
+};
+constexpr std::array TOTK_FPS_STATES{
+    BuiltinPatchState{0x3C2AF00, 0x10},
+};
+
 // Convert elapsed time to 60 Hz steps. Short steps keep a per-web fraction (x19+0x8f8).
 // The original clamp after this conversion still limits pauses to three steps; large
 // deltas go down the original path and do not add to the pending fraction.
@@ -953,6 +1005,19 @@ constexpr std::array BUILTIN_PATCHES{
         .description = "Runs the game at 60 FPS, as on the console. A PC that can't hold 60 FPS "
                        "plays slow frames in slow motion; turn this off for the game's own 30 FPS "
                        "mode. Restart the game to apply.",
+    },
+    BuiltinPatch{
+        .name = FPS_UNLOCK_NAME,
+        .title_id = 0x0400F2C0115B6001,
+        .module = "main",
+        .build_id = "6FC84352F8FF29908D3E708F11BE183A9593C8E6",
+        .records = TOTK_FPS_RECORDS,
+        .states = TOTK_FPS_STATES,
+        .hooks = TOTK_FPS_HOOKS,
+        .unlocks_frame_rate = true,
+        .description = "Steps the game by each frame's real time, so it keeps its speed at any "
+                       "frame rate. Set the frame rate limit (Switch 2) to the frame rate you "
+                       "want; 60 Hz keeps the game's own pacing. Restart the game to apply.",
     },
 };
 
@@ -1661,6 +1726,7 @@ std::vector<u8> PatchManager::PatchNSO(const std::vector<u8>& nso, const std::st
                 LOG_INFO(Loader, "    - lichii-arc: custom render scale word {:#010x}", *word);
             }
         }
+        size_t hooks_left_out = 0;
         for (const auto& hook : patch.hooks) {
             const auto& text = header.segments[0];
             const u64 text_end = u64{text.location} + text.size;
@@ -1703,6 +1769,7 @@ std::vector<u8> PatchManager::PatchNSO(const std::vector<u8>& nso, const std::st
             if (problem != nullptr) {
                 LOG_WARNING(Loader, "    - \"{}\" leaves out its {} hook in {}+{:#x}: {}",
                             patch.name, hook.name, name, hook.function_offset, problem);
+                ++hooks_left_out;
                 continue;
             }
             const auto branch = [](u64 from, u64 to) {
@@ -1725,8 +1792,13 @@ std::vector<u8> PatchManager::PatchNSO(const std::vector<u8>& nso, const std::st
         if (!patch.replaces.empty()) {
             replaced.push_back(patch.replaces);
         }
-        if (patch.unlocks_frame_rate && frame_rate_unlocked != nullptr) {
+        // A frame-rate unlock whose hooks are not all in keeps the game's own step, and its
+        // console frame rate with it.
+        if (patch.unlocks_frame_rate && hooks_left_out == 0 && frame_rate_unlocked != nullptr) {
             *frame_rate_unlocked = true;
+        } else if (patch.unlocks_frame_rate && hooks_left_out != 0) {
+            LOG_WARNING(Loader, "    - \"{}\" leaves the frame rate locked: {} of its hooks left out",
+                        patch.name, hooks_left_out);
         }
         if (patch.dlss_quality) {
             Settings::SetAppliedOcarinaRenderScale(patch.dlss_quality);
