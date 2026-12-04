@@ -411,6 +411,9 @@ bool Swapchain::Present(VkSemaphore render_semaphore, u64 present_id) {
         ReportRecovery(result, "vkQueuePresentKHR", std::chrono::steady_clock::now() - began);
         break;
     case PresentResult::Failed:
+        if (result == VK_ERROR_DEVICE_LOST) {
+            device.ReportLoss();
+        }
         LOG_CRITICAL(Render_Vulkan, "Failed to present with error {}", string_VkResult(result));
         break;
     }
