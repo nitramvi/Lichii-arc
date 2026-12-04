@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -138,6 +139,12 @@ StagingBufferPool::StagingBufferPool(const Device& device_, MemoryAllocator& mem
                                      Scheduler& scheduler_, const VideoCommon::ArenaClock* clock_,
                                      u32 stream_divisor)
     : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_}, clock{clock_},
+      // LICHII_STAGING_LOCK=1 (upstream #2910): the render recorders share this pool, so its
+      // requests and frees take a lock. Off by default.
+      shared_pool{clock == nullptr && scheduler.RenderRecordersEnabled() && [] {
+                      const char* value = std::getenv("LICHII_STAGING_LOCK");
+                      return value != nullptr && value[0] == '1';
+                  }()},
       stream_buffer_size{Common::AlignDown(GetStreamBufferSize(device) / stream_divisor,
                                            MAX_ALIGNMENT)},
       stream_ring{stream_buffer_size, MAX_ALIGNMENT} {
@@ -181,6 +188,14 @@ StagingBufferPool::~StagingBufferPool() {
     }
 }
 
+std::unique_lock<std::mutex> StagingBufferPool::LockSharedPool() {
+    std::unique_lock lock{pool_mutex, std::defer_lock};
+    if (shared_pool) {
+        lock.lock();
+    }
+    return lock;
+}
+
 u64 StagingBufferPool::Now() const noexcept {
     return clock ? clock->Now() : scheduler.CurrentTick();
 }
@@ -193,6 +208,7 @@ bool StagingBufferPool::IsFree(u64 tick) const noexcept {
 }
 
 StagingBufferRef StagingBufferPool::Request(size_t size, MemoryUsage usage, bool deferred) {
+    const auto lock = LockSharedPool();
     if (!deferred && usage == MemoryUsage::Upload && size <= stream_ring.RegionSize()) {
         return GetStreamBuffer(size);
     }
@@ -200,12 +216,14 @@ StagingBufferRef StagingBufferPool::Request(size_t size, MemoryUsage usage, bool
 }
 
 void StagingBufferPool::FreeDeferred(StagingBufferRef& ref) noexcept {
+    const auto lock = LockSharedPool();
     StagingBuffers& cache_level = GetCache(ref.usage)[ref.log2_level];
     const bool retired = cache_level.RetireDeferred(ref.index, Now());
     ASSERT(retired);
 }
 
 void StagingBufferPool::TickFrame() {
+    const auto lock = LockSharedPool();
     current_delete_level = (current_delete_level + 1) % NUM_LEVELS;
     if (StagingPrewarmWanted()) {
         StepStagingPrewarm();
@@ -318,13 +336,14 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
         ReleaseIdleBuffers();
         buffer = memory_allocator.TryCreateBuffer(buffer_ci, usage);
         if (!buffer) {
-            ReleaseMemory();
+            ReleaseMemoryLocked();
             buffer = memory_allocator.TryCreateBuffer(buffer_ci, usage);
         }
     }
     if (!buffer) {
-        static u32 logged{};
-        if (logged++ == 0) {
+        static std::atomic<u32> logged{};
+        const u32 failures = logged.fetch_add(1, std::memory_order_relaxed);
+        if (failures == 0) {
             LogMemoryTrace(device);
         }
         // The stream buffer at its cursor, without wrapping (StreamRing::TakeAtCursor).
@@ -339,7 +358,7 @@ StagingBufferRef StagingBufferPool::CreateStagingBuffer(size_t size, MemoryUsage
                          static_cast<u32>(usage));
             throw vk::Exception(VK_ERROR_OUT_OF_DEVICE_MEMORY);
         }
-        if (logged <= 32) {
+        if (failures < 32) {
             LOG_ERROR(Render_Vulkan,
                       "No memory for a {} byte upload buffer; using the stream buffer", size);
         }
@@ -521,6 +540,7 @@ StagingBufferPool::StagingBuffersCache& StagingBufferPool::GetCache(MemoryUsage 
 }
 
 u64 StagingBufferPool::CachedBytes(MemoryUsage usage) {
+    const auto lock = LockSharedPool();
     u64 bytes{};
     const StagingBuffersCache& cache = GetCache(usage);
     for (size_t level = 0; level < NUM_LEVELS; ++level) {
@@ -533,10 +553,15 @@ u64 StagingBufferPool::CachedBytes(MemoryUsage usage) {
 }
 
 void StagingBufferPool::ReleaseMemory() {
+    const auto lock = LockSharedPool();
+    ReleaseMemoryLocked();
+}
+
+void StagingBufferPool::ReleaseMemoryLocked() {
     // Waits for the submitted ticks only (#1993). This runs while a draw or dispatch is set up,
     // and a submit would leave its earlier bindings in the submitted command buffer. Buffers
     // handed out in the open tick stay busy, as they may feed commands not recorded yet.
-    scheduler.Wait(scheduler.CurrentTick() - 1);
+    scheduler.GetMasterSemaphore().Wait(scheduler.CurrentTick() - 1);
     ReleaseIdleBuffers();
 }
 
