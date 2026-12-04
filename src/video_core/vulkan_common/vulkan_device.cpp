@@ -1409,10 +1409,12 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     functions.vkFreeMemory = TimedFreeMemory;
 
     // lichii-arc: LICHII_IMAGE_REAPER=1 (or EDEN_NX2_IMAGE_REAPER=1) frees deleted images on a
-    // thread of their own, so VMA takes its own locks then. Off by default: VMA stays externally
-    // synchronized and the frees stay on the GPU thread, as before.
+    // thread of their own, so VMA takes its own locks then. LICHII_VMA_LOCKS=1 does it alone: with
+    // the render thread on, the GPU back and GPURender allocate concurrently from the same pools
+    // (upstream #2909). Off by default: VMA stays externally synchronized, as before.
     allocator_thread_safe = [] {
-        for (const char* name : {"LICHII_IMAGE_REAPER", "EDEN_NX2_IMAGE_REAPER"}) {
+        for (const char* name :
+             {"LICHII_IMAGE_REAPER", "EDEN_NX2_IMAGE_REAPER", "LICHII_VMA_LOCKS"}) {
             const char* value = std::getenv(name);
             if (value != nullptr && value[0] == '1') {
                 return true;
