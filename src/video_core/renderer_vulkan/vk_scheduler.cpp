@@ -303,9 +303,42 @@ bool Scheduler::DeferFlush() {
 
 void Scheduler::FlushDeferred() {
     JoinRecorders();
-    if (flush_pending) {
+    if (!flush_pending) {
+        return;
+    }
+    // LICHII_SPLIT_OWNER: outside the back, a flush would record its submit closure into a chunk
+    // the back owns. Ask the back to submit what it deferred instead.
+    auto& split = VideoCommon::GpuSplit::Get();
+    if (SplitOwnerOnly() && !VideoCommon::GpuSplit::OwnsScheduler() && split.Active()) {
+        split.RequestIdleHook();
+        if (WaitSubmitted(master_semaphore->CurrentTick()) || split.BackRunning()) {
+            return;
+        }
+    }
+    Flush();
+}
+
+bool Scheduler::SplitOwnerOnly() noexcept {
+    static const bool value = [] {
+        const char* env = std::getenv("LICHII_SPLIT_OWNER");
+        return env != nullptr && env[0] == '1';
+    }();
+    return value;
+}
+
+bool Scheduler::WaitOffOwner(u64 tick) {
+    auto& split = VideoCommon::GpuSplit::Get();
+    if (!SplitOwnerOnly() || VideoCommon::GpuSplit::OwnsScheduler() || !split.Active()) {
+        return false;
+    }
+    // Only the back records into the scheduler: a flush from here can land the submit closure
+    // in a chunk the worker already ended (GPU idle, timeline never signalled).
+    split.RequestIdleHook();
+    if (!WaitSubmitted(tick) && !split.BackRunning() && tick >= master_semaphore->CurrentTick()) {
         Flush();
     }
+    master_semaphore->Wait(tick);
+    return true;
 }
 
 bool Scheduler::IdleGpuAwaitsWork() {
@@ -1459,6 +1492,13 @@ u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_se
     });
     chunk->MarkSubmit();
     DispatchWork();
+    // Handed to the worker: IsSubmitted (LICHII_SPLIT_OWNER) and WaitSubmitted see it now.
+    u64 dispatched = dispatched_tick.load(std::memory_order_relaxed);
+    const u64 current = master_semaphore->CurrentTick();
+    while (dispatched < current &&
+           !dispatched_tick.compare_exchange_weak(dispatched, current, std::memory_order_release,
+                                                  std::memory_order_relaxed)) {
+    }
     return signal_value;
 }
 

@@ -96,10 +96,22 @@ public:
     /// submit deferred work (logged every 2 s while it waits). False only when the back thread
     /// is not running, so nothing will submit it: the caller then submits it itself.
     bool WaitSubmitted(u64 tick);
-    /// Whether everything up to tick has been handed to the worker for submission.
+    /// LICHII_SPLIT_OWNER, off the split's back while it runs: asks the back to submit tick and
+    /// waits for it on the timeline. False when the caller waits as before.
+    bool WaitOffOwner(u64 tick);
+    /// Whether everything up to tick has been handed to the worker for submission. With
+    /// LICHII_SPLIT_OWNER, ticks count once dispatched: a tick is allocated before its submit
+    /// closure is recorded, and a waiter must not take that window as submitted.
     [[nodiscard]] bool IsSubmitted(u64 tick) const noexcept {
+        if (SplitOwnerOnly()) {
+            return tick < dispatched_tick.load(std::memory_order_acquire);
+        }
         return tick < master_semaphore->CurrentTick();
     }
+
+    /// LICHII_SPLIT_OWNER=1 (Eglantine 5f8052ebbe): threads other than the GPU split's back never
+    /// flush the scheduler; they ask the back to submit and wait on the timeline. Off by default.
+    [[nodiscard]] static bool SplitOwnerOnly() noexcept;
 
     /// Waits for the worker thread to finish executing everything. After this function returns it's
     /// safe to touch worker resources.
@@ -399,7 +411,9 @@ public:
         const bool trace = Common::DkbFrameTrace::Enabled() && target_fps > 0.0;
         const auto trace_start = trace ? std::chrono::steady_clock::now()
                                        : std::chrono::steady_clock::time_point{};
-        if (tick > 0 && (may_flush || WaitForSubmission(tick))) {
+        if (tick > 0 && WaitOffOwner(tick)) {
+            // The split's back submitted it; waited on the timeline.
+        } else if (tick > 0 && (may_flush || WaitForSubmission(tick))) {
             if (tick >= master_semaphore->CurrentTick()) {
                 Flush();
             }
@@ -627,6 +641,8 @@ private:
     const bool buffer_arena;
 
     std::unique_ptr<MasterSemaphore> master_semaphore;
+    /// LICHII_SPLIT_OWNER: the tick after the last one handed to the worker.
+    std::atomic<u64> dispatched_tick{1};
     FragmentBarrierState fragment_barrier;
     VkPipelineStageFlags deferred_wfi_stages{}; ///< LICHII_WFI_DEFER: recorded at the pass's end
     bool render_pass_has_stores{};
