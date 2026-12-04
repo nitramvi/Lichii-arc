@@ -4006,7 +4006,7 @@ bool TextureCache<P>::IsRegionGpuModified(DAddr addr, size_t size) {
 }
 
 template <class P>
-bool TextureCache<P>::UsesMaxwellGobLayoutAt(GPUVAddr gpu_addr) {
+bool TextureCache<P>::UsesMaxwellGobLayoutAt(GPUVAddr gpu_addr, size_t size) {
     VideoCommon::GpuSplit::RenderOwned("TextureCache::UsesMaxwellGobLayoutAt");
     if (!gpu_memory->UsesNativeTiling() || !UsesHintedMaxwellGob(Settings::GetCurrentProgramID())) {
         return false;
@@ -4018,12 +4018,12 @@ bool TextureCache<P>::UsesMaxwellGobLayoutAt(GPUVAddr gpu_addr) {
     bool maxwell = false;
     bool native = false;
     bool native_written = false;
-    ForEachImageInRegion(*cpu_addr, 1, [&](ImageId, ImageBase& image) {
+    ForEachImageInRegion(*cpu_addr, (std::max<size_t>)(size, 1), [&](ImageId, ImageBase& image) {
         if (image.info.maxwell_gob_layout) {
             maxwell = true;
         } else {
             native = true;
-            native_written |= True(image.flags & ImageFlagBits::GpuModified);
+            native_written |= image.gpu_written;
         }
         return native_written;
     });
@@ -4949,11 +4949,12 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry& raw_config, bool& r
     if (xenoblade_gob && any_format) {
         // TotK samples its render targets (shadow cascades, lighting buffers) through hinted
         // headers too, often in another format than they were drawn in. Memory a native image
-        // was GPU-written in holds that image's order: the regular lookup aliases it.
+        // was GPU-written in holds that image's order, flushed or not: the regular lookup
+        // aliases it.
         const size_t size = CalculateGuestSizeInBytes(info);
         if (const std::optional<DAddr> cpu_addr = ImageCpuAddress(image_gpu_addr, size)) {
             ForEachImageInRegion(*cpu_addr, size, [&](ImageId, ImageBase& existing) {
-                if (existing.info.native_tiling && True(existing.flags & ImageFlagBits::GpuModified)) {
+                if (existing.info.native_tiling && existing.gpu_written) {
                     xenoblade_gob = false;
                 }
                 return !xenoblade_gob;
@@ -5001,7 +5002,7 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry& raw_config, bool& r
     ImageViewBase& image_view = slot_image_views[image_view_id];
     image_view.flags |= ImageViewFlagBits::Strong;
     image.flags |= ImageFlagBits::Strong;
-    image.xc2_gob_view |= xc2_gob;
+    image.xenoblade_gob_view |= xenoblade_gob;
     return image_view_id;
 }
 
@@ -6771,10 +6772,10 @@ void TextureCache<P>::RemoveImageViewReferences(std::span<const ImageViewId> rem
 
 template <class P>
 void TextureCache<P>::InvalidateXc2GobViews(ImageBase& image) {
-    if (!image.xc2_gob_view) {
+    if (!image.xenoblade_gob_view) {
         return;
     }
-    image.xc2_gob_view = false;
+    image.xenoblade_gob_view = false;
     RemoveImageViewReferences(image.image_view_ids);
     for (size_t channel : active_channel_ids) {
         auto& info = channel_storage[channel];
@@ -6874,6 +6875,7 @@ void TextureCache<P>::RemoveFramebuffers(std::span<const ImageViewId> removed_vi
 template <class P>
 void TextureCache<P>::MarkModification(ImageBase& image) noexcept {
     image.flags |= ImageFlagBits::GpuModified;
+    image.gpu_written = true;
     image.storage_written_levels = 0;
     SetModificationTick(slot_images, image, ++modification_tick);
     if (image.overlapping_images.empty() ||
