@@ -340,7 +340,10 @@ set "LICHII_QUERY_SCAN_SHARED=1"
 REM 47) (03/12) LICHII_XMX_HMMA: las operaciones de matrices de las redes neuronales de los juegos
 REM      (en OoT, el escalador propio del juego) van por los motores de matrices de la Arc en vez
 REM      de imitarse con instrucciones comunes. Al arrancar se prueba contra el resultado exacto de
-REM      la consola; si no da igual, queda apagado solo. Apagado aca: lo prende PRUEBA-xmx.bat.
+REM      la consola; si no da igual, queda apagado solo. (04/12) Prendido para todos los presets:
+REM      en Consola bajo la GPU de 40,7 a 28,3 ms por cuadro. Usa el acumulador de 16 bits de la
+REM      placa si da igual que la consola; si no, el de 32. Para apagarlo: poner 0.
+set "LICHII_XMX_HMMA=1"
 REM 48) (03/12 noche) Estabilidad con el hilo de renderizado aparte. Todos los juegos.
 REM      LICHII_VMA_LOCKS: la memoria de video se protege sola cuando dos hilos piden a la vez.
 REM      LICHII_STAGING_LOCK: el area de copia compartida se usa de a un hilo por vez.

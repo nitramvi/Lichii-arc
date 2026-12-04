@@ -176,6 +176,8 @@ struct CooperativeHmmaTypes {
     /// runs on through shared memory, or 0 for the other paths
     u32 wide_m{};
     u32 wide_n{};
+    /// The wide tiles accumulate in fp16: the multiply-adds round as Ampere's groups do
+    bool wide_f16_accumulator{};
 };
 
 class EmitContext final : public Sirit::Module {

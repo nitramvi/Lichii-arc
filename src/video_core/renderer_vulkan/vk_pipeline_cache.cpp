@@ -832,8 +832,9 @@ vk::ShaderModule EmitComputeModule(const Device& device, const Shader::Profile& 
     const std::vector<u32> code{EmitComputeShader(profile, program, shader_hash, reference)};
     if (profile.support_cooperative_hmma_wide_tiles && program.info.uses_cooperative_matrix) {
         LOG_INFO(Render_Vulkan, "LICHII_XMX_HMMA: compute shader {:016x} runs HMMA on {}x{}x16 "
-                                "cooperative matrices",
-                 shader_hash, profile.cooperative_tile_m, profile.cooperative_tile_n);
+                                "cooperative matrices ({} accumulator)",
+                 shader_hash, profile.cooperative_tile_m, profile.cooperative_tile_n,
+                 profile.cooperative_tile_f16_accumulator ? "fp16" : "fp32");
     }
     kept_spirv = Common::Compression::CompressDataZSTD(reinterpret_cast<const u8*>(code.data()),
                                                        code.size() * sizeof(u32), 1);
@@ -1140,10 +1141,15 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         !profile.support_cooperative_hmma_8x8x8 && device.GetCooperativeHmmaWideTileM() != 0) {
         const u32 m = device.GetCooperativeHmmaWideTileM();
         const u32 n = device.GetCooperativeHmmaWideTileN();
-        profile.support_cooperative_hmma_wide_tiles = TestCooperativeHmmaWideTiles(device, m, n);
+        // The fp16 accumulator first (fewer steps); the fp32 one when it gives other results.
+        const bool f16 = device.HasCooperativeHmmaWideTileF16() &&
+                         TestCooperativeHmmaWideTiles(device, m, n, true);
+        profile.support_cooperative_hmma_wide_tiles =
+            f16 || TestCooperativeHmmaWideTiles(device, m, n, false);
         if (profile.support_cooperative_hmma_wide_tiles) {
             profile.cooperative_tile_m = m;
             profile.cooperative_tile_n = n;
+            profile.cooperative_tile_f16_accumulator = f16;
         }
     }
     // Ocarina's output network (145 HMMAs a thread): 47 ms a dispatch on an M4 Pro through

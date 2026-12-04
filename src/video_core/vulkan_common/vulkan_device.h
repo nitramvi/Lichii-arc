@@ -829,6 +829,10 @@ FN_MAX_LIMIT_LIST
     u32 GetCooperativeHmmaWideTileN() const {
         return cooperative_hmma_wide_n;
     }
+    /// Whether that tile also accumulates in fp16.
+    bool HasCooperativeHmmaWideTileF16() const {
+        return cooperative_hmma_wide_f16;
+    }
 
     /// Returns true if the device supports VK_KHR_shader_maximal_reconvergence.
     bool IsKhrShaderMaximalReconvergenceSupported() const {
@@ -1602,6 +1606,7 @@ private:
     bool cooperative_hmma_8x8x8{};             ///< HMMA runs on 8x8x8 matrices.
     u32 cooperative_hmma_wide_m{};             ///< LICHII_XMX_HMMA tile rows, or 0.
     u32 cooperative_hmma_wide_n{};             ///< LICHII_XMX_HMMA tile columns.
+    bool cooperative_hmma_wide_f16{};          ///< The tile accumulates in fp16 too.
     bool fp8_matrix_shapes{}; ///< 16x16x16 FP16 and FP8 matrices with FP32 results (fsr4-vk).
     bool is_integrated{};                      ///< Is GPU an iGPU.
     bool is_virtual{};                         ///< Is GPU a virtual GPU.

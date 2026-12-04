@@ -2915,13 +2915,27 @@ void Device::RemoveUnsuitableExtensions() {
                     if (found && cooperative_hmma_wide_m == 0) {
                         cooperative_hmma_wide_m = m;
                         cooperative_hmma_wide_n = n;
+                        // The same tile accumulating in fp16 rounds as Ampere's groups do,
+                        // without the fp32 pass through shared memory.
+                        cooperative_hmma_wide_f16 = std::ranges::any_of(
+                            shapes, [=](const VkCooperativeMatrixPropertiesKHR& shape) {
+                                return shape.MSize == m && shape.NSize == n &&
+                                       shape.KSize == 16 &&
+                                       shape.AType == VK_COMPONENT_TYPE_FLOAT16_KHR &&
+                                       shape.BType == VK_COMPONENT_TYPE_FLOAT16_KHR &&
+                                       shape.CType == VK_COMPONENT_TYPE_FLOAT16_KHR &&
+                                       shape.ResultType == VK_COMPONENT_TYPE_FLOAT16_KHR &&
+                                       shape.saturatingAccumulation == VK_FALSE &&
+                                       shape.scope == VK_SCOPE_SUBGROUP_KHR;
+                            });
                     }
                 }
             }
             LOG_INFO(Render_Vulkan, "LICHII_XMX_HMMA: {}",
                      cooperative_hmma_wide_m != 0
-                         ? fmt::format("{}x{}x16 tiles with an fp32 accumulator",
-                                       cooperative_hmma_wide_m, cooperative_hmma_wide_n)
+                         ? fmt::format("{}x{}x16 tiles with an fp32 accumulator{}",
+                                       cooperative_hmma_wide_m, cooperative_hmma_wide_n,
+                                       cooperative_hmma_wide_f16 ? " (fp16 one too)" : "")
                          : std::string{"no K=16 fp16 shape with an fp32 accumulator"});
         } else if (xmx_wanted) {
             LOG_INFO(Render_Vulkan,

@@ -137,6 +137,8 @@ struct Profile {
     bool support_cooperative_hmma_wide_tiles{};
     u32 cooperative_tile_m{};
     u32 cooperative_tile_n{};
+    /// The wide tiles accumulate in fp16 (no fp32 pass through shared memory)
+    bool cooperative_tile_f16_accumulator{};
     /// The software HMMA reads its operands from shared memory instead of subgroup shuffles,
     /// where shuffles cost more (Apple GPUs through MoltenVK)
     bool software_hmma_through_shared_memory{};

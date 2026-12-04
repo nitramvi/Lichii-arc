@@ -461,9 +461,10 @@ bool RunTileTest(const Device& device) {
     return true;
 }
 
-bool RunWideTileTest(const Device& device, u32 m, u32 n) {
+bool RunWideTileTest(const Device& device, u32 m, u32 n, bool f16) {
     const std::vector<u32> code = Shader::Backend::SPIRV::EmitCooperativeHmmaTileTest(
-        device.SupportedSpirvVersion(), m, n);
+        device.SupportedSpirvVersion(), m, n, f16);
+    const char* accumulator = f16 ? "fp16" : "fp32";
     std::vector<Matrices> warps{MakeRoundingMatrices(0x9e3779b9)};
     for (u32 warp = 0; warp < RANDOM_TILE_WARPS; ++warp) {
         warps.push_back(MakeRandomMatrices(0x2545f491 + warp * 0x6c8e9cf5));
@@ -477,29 +478,30 @@ bool RunWideTileTest(const Device& device, u32 m, u32 n) {
     const u32 random_results = RANDOM_TILE_WARPS * 16 * 8;
     if (rounding_wrong != 0) {
         LOG_WARNING(Render_Vulkan,
-                    "LICHII_XMX_HMMA: {}x{}x16 cooperative matrices give other results than the "
-                    "guest's HMMA ({} of 128 results in {} lanes; {} of {} on random halves): "
-                    "guest tensor operations stay in shader emulation",
-                    m, n, rounding_wrong, rounding_lanes, random_wrong, random_results);
+                    "LICHII_XMX_HMMA: {}x{}x16 cooperative matrices ({} accumulator) give other "
+                    "results than the guest's HMMA ({} of 128 results in {} lanes; {} of {} on "
+                    "random halves)",
+                    m, n, accumulator, rounding_wrong, rounding_lanes, random_wrong,
+                    random_results);
         return false;
     }
     LOG_INFO(Render_Vulkan,
              "LICHII_XMX_HMMA: guest tensor operations run on {}x{}x16 cooperative matrices ({} "
-             "of {} results on random halves differ from the software helper)",
-             m, n, random_wrong, random_results);
+             "accumulator; {} of {} results on random halves differ from the software helper)",
+             m, n, accumulator, random_wrong, random_results);
     return true;
 }
 
 } // Anonymous namespace
 
-bool TestCooperativeHmmaWideTiles(const Device& device, u32 m, u32 n) {
+bool TestCooperativeHmmaWideTiles(const Device& device, u32 m, u32 n, bool f16) {
     try {
-        return RunWideTileTest(device, m, n);
+        return RunWideTileTest(device, m, n, f16);
     } catch (const std::exception& exception) {
         LOG_WARNING(Render_Vulkan,
-                    "LICHII_XMX_HMMA: {}x{}x16 cooperative matrix self-test failed ({}): guest "
-                    "tensor operations stay in shader emulation",
-                    m, n, exception.what());
+                    "LICHII_XMX_HMMA: {}x{}x16 cooperative matrix self-test ({} accumulator) "
+                    "failed ({})",
+                    m, n, f16 ? "fp16" : "fp32", exception.what());
         return false;
     }
 }
