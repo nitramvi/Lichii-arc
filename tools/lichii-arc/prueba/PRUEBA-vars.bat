@@ -341,6 +341,14 @@ REM 47) (03/12) LICHII_XMX_HMMA: las operaciones de matrices de las redes neuron
 REM      (en OoT, el escalador propio del juego) van por los motores de matrices de la Arc en vez
 REM      de imitarse con instrucciones comunes. Al arrancar se prueba contra el resultado exacto de
 REM      la consola; si no da igual, queda apagado solo. Apagado aca: lo prende PRUEBA-xmx.bat.
+REM 48) (03/12 noche) Estabilidad con el hilo de renderizado aparte. Todos los juegos.
+REM      LICHII_VMA_LOCKS: la memoria de video se protege sola cuando dos hilos piden a la vez.
+REM      LICHII_STAGING_LOCK: el area de copia compartida se usa de a un hilo por vez.
+REM      LICHII_SPLIT_OWNER: solo el hilo dueno manda trabajo a la GPU; los demas le piden que lo
+REM      mande (arregla una GPU quieta esperando para siempre). Si algo se cuelga: poner 0.
+set "LICHII_VMA_LOCKS=1"
+set "LICHII_STAGING_LOCK=1"
+set "LICHII_SPLIT_OWNER=1"
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
 REM      Solo en el perfil ahorro (PRUEBA-ahorro.bat); para probarlo en otro, poner 1 aca.
