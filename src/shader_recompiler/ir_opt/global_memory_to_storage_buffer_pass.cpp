@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <deque>
+#include <limits>
 #include <map>
 #include <optional>
 #include <tuple>
@@ -416,7 +417,12 @@ std::optional<LowAddrInfo> TrackLowAddress(IR::Inst* inst) {
         if (!imm_offset_value.IsImmediate()) {
             return std::nullopt;
         }
-        imm_offset = static_cast<s32>(static_cast<s64>(imm_offset_value.U64()));
+        const s64 offset{static_cast<s64>(imm_offset_value.U64())};
+        if (offset < s64{(std::numeric_limits<s32>::min)()} ||
+            offset > s64{(std::numeric_limits<s32>::max)()}) {
+            return std::nullopt;
+        }
+        imm_offset = static_cast<s32>(offset);
         const IR::U64 iadd_addr{addr_inst->Arg(0)};
         if (iadd_addr.IsImmediate()) {
             return std::nullopt;
