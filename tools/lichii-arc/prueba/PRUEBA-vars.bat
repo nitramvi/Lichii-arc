@@ -359,6 +359,11 @@ if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_LOW_POWER=1"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4
+REM      Switch 1 (05/12): deja PRUEBA-switch1.bat y PRUEBA-switch1-limpio.bat al lado de PRUEBA.bat
+REM      (BotW/TotK con diagnostico; el log queda en log-switch1.txt). Se bajan una sola vez.
+set "PRUEBA_RAW=https://raw.githubusercontent.com/nitramvi/Lichii-arc/prueba/tools/lichii-arc/prueba"
+if not exist "%~dp0PRUEBA-switch1.bat" curl.exe -s -L --fail -o "%~dp0PRUEBA-switch1.bat" "%PRUEBA_RAW%/PRUEBA-switch1.bat"
+if not exist "%~dp0PRUEBA-switch1-limpio.bat" curl.exe -s -L --fail -o "%~dp0PRUEBA-switch1-limpio.bat" "%PRUEBA_RAW%/PRUEBA-switch1-limpio.bat"
 goto :eof
 
 :bajar_fsr4
