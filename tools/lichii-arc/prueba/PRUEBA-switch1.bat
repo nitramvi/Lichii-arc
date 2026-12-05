@@ -57,6 +57,11 @@ if exist "%~dp0PRUEBA-vars.bat" call "%~dp0PRUEBA-vars.bat"
 :diag
 REM --- 3) Diagnostico siempre prendido ---
 set "LICHII_DIAG=1"
+REM --- 3b) Precision de GPU baja para Switch 1 (solo esta corrida; PRUEBA-vars deja la global en
+REM     alta para OoT). BotW con alta (05/12): ~150 descargas de textura y esperas de consultas por
+REM     segundo, cada una frena a la CPU hasta que la GPU termina. yuzu sin tirones usaba Normal.
+REM     PRUEBA_SW1_ACC=alta la deja como esta.
+if /i not "%PRUEBA_SW1_ACC%"=="alta" set "LICHII_GPU_ACCURACY=low"
 
 REM --- 4) Lanzar ---
 set "PRUEBA_LOG=%~dp0user\log\eden_log.txt"
