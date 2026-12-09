@@ -828,6 +828,17 @@ VKAPI_ATTR void VKAPI_CALL TimedFreeMemory(VkDevice device, VkDeviceMemory memor
 
 } // Anonymous namespace
 
+VkFlags AllocatorCreateFlags(bool memory_budget, bool buffer_device_address) {
+    VmaAllocatorCreateFlags flags = 0;
+    if (memory_budget) {
+        flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+    }
+    if (buffer_device_address) {
+        flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+    }
+    return flags;
+}
+
 void Device::RemoveExtension(bool& extension, const std::string& extension_name) {
     extension = false;
     loaded_extensions.erase(extension_name);
@@ -991,6 +1002,15 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
         LOG_INFO(Render_Vulkan,
                  "VK_AMD_memory_overallocation_behavior enabled: device memory may overflow into "
                  "system memory");
+    }
+
+    if (driver_id == VK_DRIVER_ID_AMD_PROPRIETARY) {
+        // AMD hardware has no 24-bit depth (GPUOpen AMD-Gfx-Drivers#64). The D24 formats this
+        // driver can report don't round two passes' depths to the same value as the guest does,
+        // so store Z24 as D32 and round shader-written depth instead.
+        for (const VkFormat format : {VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_X8_D24_UNORM_PACK32}) {
+            format_properties[format] = {};
+        }
     }
 
     is_blit_depth24_stencil8_supported = TestDepthStencilBlits(VK_FORMAT_D24_UNORM_S8_UINT);
@@ -1423,12 +1443,10 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
         return false;
     }();
     VmaAllocatorCreateFlags flags =
-        allocator_thread_safe ? 0 : VMA_ALLOCATOR_CREATE_EXTERNALLY_SYNCHRONIZED_BIT;
-    if (extensions.memory_budget) {
-        flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
-    }
-    if (extensions.buffer_device_address) {
-        flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+        AllocatorCreateFlags(extensions.memory_budget, extensions.buffer_device_address);
+    if (allocator_thread_safe) {
+        flags &= ~static_cast<VmaAllocatorCreateFlags>(
+            VMA_ALLOCATOR_CREATE_EXTERNALLY_SYNCHRONIZED_BIT);
     }
     // EDEN_NX2_VRAM_LIMIT_MIB: VMA fails allocations past the limit, like a smaller card.
     std::array<VkDeviceSize, VK_MAX_MEMORY_HEAPS> heap_size_limits;
@@ -1812,6 +1830,15 @@ bool Device::DriverCachesPipelines() const noexcept {
     case VK_DRIVER_ID_MESA_RADV:
         // RADV uses Mesa's on-disk shader cache unless the user turns it off.
         return !EnvFlagSet("MESA_SHADER_CACHE_DISABLE") && !EnvFlagSet("MESA_GLSL_CACHE_DISABLE");
+    case VK_DRIVER_ID_MOLTENVK:
+        // MoltenVK's VkPipelineCache holds MSL, not Metal binaries. Reading one compiles every
+        // library in it, one after the other, before vkCreatePipelineCache returns: with Metal's
+        // shader cache cold, Ocarina of Time's 160 MB took 90 s on an M4 Pro, whatever the session
+        // went on to use. While pipelines build, the cache's one lock is held through each SPIR-V
+        // to MSL conversion and Metal compile, so a shared cache builds one pipeline at a time.
+        // Without it, each build converts its shaders again (a few ms) and Metal's shader cache
+        // serves the compile.
+        return true;
     default:
         return false;
     }

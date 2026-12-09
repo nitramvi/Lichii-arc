@@ -50,6 +50,7 @@ add_library(core STATIC
     debugger/gdbstub_arch.h
     debugger/nx2_bug_bundle.cpp
     debugger/nx2_bug_bundle.h
+    debugger/nx2_bug_bundle_order.h
     debugger/nx2_debug_server.cpp
     debugger/nx2_debug_server.h
     debugger/nx2_debug_tools.cpp
@@ -148,6 +149,8 @@ add_library(core STATIC
     file_sys/nup_container.h
     file_sys/nx2_shader_extract.cpp
     file_sys/nx2_shader_extract.h
+    file_sys/nup_convert.cpp
+    file_sys/nup_convert.h
     file_sys/nup_writer.cpp
     file_sys/nup_writer.h
     file_sys/romfs.cpp
@@ -1090,6 +1093,7 @@ add_library(core STATIC
     hle/service/nx2_hdr_notifications.h
     hle/service/nx2_fence_action.h
     hle/service/nx2_frame_interval.h
+    hle/service/nx2_frames_ahead.h
     hle/service/nx2_movie_clock.h
     hle/service/nx2_video_input_queue.h
     hle/service/nx2_image_layout.h
@@ -1205,6 +1209,7 @@ add_library(core STATIC
     launch_timestamp_cache.h
     loader/deconstructed_rom_directory.cpp
     loader/deconstructed_rom_directory.h
+    loader/loose_metadata.h
     loader/kip.cpp
     loader/kip.h
     loader/loader.cpp

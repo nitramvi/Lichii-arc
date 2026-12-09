@@ -23,7 +23,6 @@
 #include "video_core/renderer_opengl/gl_shader_util.h"
 #include "video_core/renderer_opengl/gl_staging_buffer_pool.h"
 #include "video_core/renderer_opengl/gl_texture_cache.h"
-#include "video_core/lichii_tex_decode.h"
 #include "video_core/renderer_opengl/util_shaders.h"
 #include "video_core/texture_cache/accelerated_swizzle.h"
 #include "video_core/texture_cache/types.h"
@@ -78,7 +77,6 @@ void UtilShaders::ASTCDecode(Image& image, const StagingBufferMap& map,
     program_manager.BindComputeProgram(astc_decoder_program.handle);
     glFlushMappedNamedBufferRange(map.buffer, map.offset, image.guest_size_bytes);
     glUniform2ui(1, tile_size.width, tile_size.height);
-    glUniform1ui(8, VideoCommon::AstcMode(image.info.format));
 
     // Ensure buffer data is valid before dispatching
     glFlush();

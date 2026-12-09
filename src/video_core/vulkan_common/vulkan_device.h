@@ -245,6 +245,12 @@ enum class NvidiaArchitecture {
     Arch_AmpereOrNewer,
 };
 
+/// The flags Device creates its VMA allocator with. Never
+/// VMA_ALLOCATOR_CREATE_EXTERNALLY_SYNCHRONIZED_BIT: with the render thread on, the GPU back
+/// (buffer cache) and GPURender (texture cache) allocate at once, under different locks, so VMA
+/// keeps its own.
+[[nodiscard]] VkFlags AllocatorCreateFlags(bool memory_budget, bool buffer_device_address);
+
 /// Handles data specific to a physical device.
 class Device {
 public:
@@ -690,9 +696,11 @@ FN_MAX_LIMIT_LIST
         return occl_flag_device_address;
     }
 
-    /// Returns true if formatless image load is supported.
+    /// Returns true if formatless image load is supported. EDEN_NX2_NO_FORMATLESS_READS=1 turns it
+    /// off, so the path of devices without it (Kepler) runs anywhere, lavapipe included.
     bool IsFormatlessImageLoadSupported() const {
-        return features.features.shaderStorageImageReadWithoutFormat;
+        static const bool disabled{std::getenv("EDEN_NX2_NO_FORMATLESS_READS") != nullptr};
+        return features.features.shaderStorageImageReadWithoutFormat && !disabled;
     }
 
     /// Returns true if storage images of the extended formats (e.g. R16F, RG16F, R8) are supported.
@@ -1430,7 +1438,8 @@ FN_MAX_LIMIT_LIST
     /// emulator keeps none on top: a VkPipelineCache only kept every pipeline the title ever built
     /// in host memory (title 1: a 245 MB file, ~0.35 GB of RAM for the session) and copied it whole
     /// at each save, which stalled frames, and pipelines built no slower without it. RADV keeps
-    /// one too through Mesa's shader cache, unless it is disabled.
+    /// one too through Mesa's shader cache, unless it is disabled. On MoltenVK, Metal's own shader
+    /// cache keeps what its compiler built, and a VkPipelineCache costs far more than it saves.
     bool DriverCachesPipelines() const noexcept;
 
     bool IsMoltenVK() const noexcept {

@@ -75,6 +75,18 @@ private:
     ComputePassDescriptorQueue& descriptor_queue;
 };
 
+class DepthStencilPackPass final : public ComputePass {
+public:
+    DepthStencilPackPass(const Device& device, Scheduler& scheduler,
+                         DescriptorPool& descriptor_pool, ComputePassDescriptorQueue& queue);
+    void Pack(VkBuffer buffer, VkDeviceSize depth_offset, VkDeviceSize stencil_offset,
+              VkDeviceSize texels, bool float_depth, bool stencil_low);
+
+private:
+    Scheduler& scheduler;
+    ComputePassDescriptorQueue& descriptor_queue;
+};
+
 class Uint8Pass final : public ComputePass {
 public:
     explicit Uint8Pass(const Device& device_, Scheduler& scheduler_,
@@ -150,7 +162,7 @@ public:
                                    ComputePassDescriptorQueue& compute_pass_descriptor_queue_);
 
     void Run(VkBuffer accumulation_buffer, VkBuffer dst_buffer, VkBuffer src_buffer,
-             size_t number_of_sums, size_t min_accumulation_limit, size_t max_accumulation_limit);
+             size_t first_slot, size_t slot_count, bool read_carry);
 
 private:
     Scheduler& scheduler;
@@ -214,6 +226,13 @@ public:
     void Encode(VkImageView source, u32 width, u32 height, u32 layers, bool bc3, VkBuffer buffer,
                 VkDeviceSize buffer_offset, VkDeviceSize buffer_size, VkDeviceSize out_offset);
 
+    /// Batched version of Encode across all mip levels of one layer batch, binding the compute
+    /// pipeline once and recording a single command-buffer closure.
+    void EncodeLevels(std::span<const vk::ImageView> level_views, u32 base_width, u32 base_height,
+                      u32 levels, u32 layers, bool bc3, VkBuffer buffer, VkDeviceSize buffer_offset,
+                      VkDeviceSize buffer_size, std::span<const u64> level_offsets,
+                      std::span<const u64> layer_bytes, u32 base_layer);
+
 private:
     Scheduler& scheduler;
     ComputePassDescriptorQueue& compute_pass_descriptor_queue;
@@ -238,13 +257,16 @@ private:
 /// Decodes the ASTC array `info` in `map` into `decode` (RGBA8 with `batch` layers, one storage
 /// view per level) and encodes it into `output`, `batch` layers at a time. Each level's blocks
 /// start at `level_offsets` and take `layer_bytes` a layer. The last batch's decode submits.
+/// `decode_in_use`: `decode` may still be read by an earlier transcode's encode in flight, so the
+/// first batch's decode waits for it too.
 void TranscodeAstcBatches(ASTCDecoderPass& decoder, BcEncoderPass& encoder,
                           const VideoCommon::ImageInfo& info, size_t guest_size_bytes,
                           const StagingBufferRef& map,
                           std::span<const VideoCommon::SwizzleParameters> swizzles, VkImage decode,
                           std::span<const vk::ImageView> level_views, u32 batch, bool bc3,
                           VkBuffer output, VkDeviceSize output_offset, VkDeviceSize output_size,
-                          std::span<const u64> level_offsets, std::span<const u64> layer_bytes);
+                          std::span<const u64> level_offsets, std::span<const u64> layer_bytes,
+                          bool decode_in_use = false);
 
 class BlockLinearUnswizzle3DPass final : public ComputePass {
 public:

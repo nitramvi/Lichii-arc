@@ -271,6 +271,9 @@ struct FixedPipelineState {
     /// attachments without blending, and attachments past the last colour target.
     void CanonicalizeNative(u32 generic_read_mask) noexcept;
 
+    /// Whether attachment 0 uses a dual-source blend factor (in the key even with EDS3 blend).
+    [[nodiscard]] static bool Attachment0DualSourceBlend(const Maxwell& regs) noexcept;
+
     size_t Hash() const noexcept;
 
     bool operator==(const FixedPipelineState& rhs) const noexcept;

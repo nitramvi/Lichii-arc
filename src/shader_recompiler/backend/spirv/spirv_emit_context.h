@@ -66,6 +66,7 @@ struct ImageDefinition {
     Id pointer_type;
     u32 count;
     bool is_integer;
+    bool has_read_format{};
 };
 
 struct UniformDefinitions {
@@ -349,9 +350,11 @@ public:
     u32 rescaling_textures_member_index{};
     u32 rescaling_images_member_index{};
     u32 rescaling_downfactor_member_index{};
+    u32 mesh_base_member_index{};
     u32 texture_rescaling_index{};
     u32 image_rescaling_index{};
     u32 descriptor_set{}; ///< Set of every resource of the stage (Bindings::descriptor_set)
+    bool no_separate_texture_arrays{}; ///< Bindings::no_separate_texture_arrays
 
     Id render_area_push_constant{};
     u32 render_are_member_index{};
@@ -459,6 +462,7 @@ public:
     Id mesh_primitive_count{};
     Id mesh_shared_u32{};   ///< pointer type to one workgroup word
     Id mesh_primitive_indices{};
+    Id mesh_cull_primitive{};
     Id mesh_point_size{}; ///< PointSize output array of a mesh program, if any
     MeshInfo mesh_info{};
     u32 mesh_threads{};
@@ -478,7 +482,10 @@ public:
     Id mesh_task_payload_buffer{};
     Id mesh_task_offsets_buffer{};
     Id mesh_task_args_buffer{};
+    Id mesh_task_lookup{};
     Id mesh_group_index{};
+
+    Id compute_mesh_prologue{};
     /// NumWorkgroups of a native mesh program (Profile::has_broken_mesh_user_sgprs only).
     Id mesh_num_workgroups{};
 
@@ -525,13 +532,16 @@ private:
     void DefineStorageBuffers(const Info& info, u32& binding);
     void DefineTextureBuffers(const Info& info, u32& binding);
     void DefineImageBuffers(const Info& info, u32& binding);
-    void DefineTextures(const Info& info, u32& binding, u32& scaling_index);
+    void DefineTextures(const Info& info, u32& binding, u32& separate_binding, u32& scaling_index);
     void DefineImages(const Info& info, u32& binding, u32& scaling_index);
     void DefineAttributeMemAccess(const Info& info);
     void DefineWriteStorageCasLoopFunction(const Info& info);
     void DefineGlobalMemoryFunctions(const IR::Program& program);
     void DefineRescalingInput(const Info& info);
-    void DefineRescalingInputPushConstant();
+    bool UsesMeshPushConstants() const noexcept {
+        return runtime_info.mesh_as_compute || runtime_info.mesh_primitive_id_base;
+    }
+    void DefineRescalingInputPushConstant(bool mesh_render_area = false);
     void DefineRescalingInputUniformConstant();
     void DefineRenderArea(const Info& info);
 
@@ -539,6 +549,8 @@ private:
     void DefineOutputs(const IR::Program& program);
     void DefineMesh(const IR::Program& program);
     void DefineMeshEmulationOutput();
+    void DefineMeshTaskLookup();
+    void DefineComputeMeshPrologue();
 };
 
 } // namespace Shader::Backend::SPIRV

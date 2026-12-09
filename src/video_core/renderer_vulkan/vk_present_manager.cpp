@@ -517,6 +517,9 @@ void PresentManager::PresentThread(std::stop_token token) {
     Common::SetCurrentThreadName("VulkanPresent");
     Common::SetCurrentThreadPriority(Common::ThreadPriority::High);
     Common::SetCurrentThreadToPerformanceCores();
+    if (Settings::values.pin_gpu_threads.GetValue()) {
+        Common::PinCurrentThread(Common::PinnedRole::GuestCore);
+    }
     while (!token.stop_requested()) {
         std::unique_lock lock{queue_mutex};
         // Wait for presentation frames
@@ -634,20 +637,48 @@ void PresentManager::DiscardFrame(Frame* frame) {
     };
 
     std::scoped_lock submit_lock{scheduler.submit_mutex};
-    const VkResult result = device.GetGraphicsQueue().Submit(submit_info, *frame->present_done);
-    if (result == VK_SUCCESS) {
-        return;
+    const auto out_of_memory = [](VkResult result) {
+        return result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    };
+    VkResult result = device.GetGraphicsQueue().Submit(submit_info, *frame->present_done);
+    if (out_of_memory(result)) {
+        // A failed submit queues nothing, so the frame's fence would never signal and the next
+        // GetRenderFrame would wait for it for ever. Let the GPU finish its work, then try again.
+        LOG_ERROR(Render_Vulkan, "Discarding a frame failed with {}, retrying once the GPU is idle",
+                  string_VkResult(result));
+        // A device that cannot go idle may still use the semaphore and fence, so neither can be
+        // replaced: that failure is raised below.
+        result = device.GetLogical().WaitIdle();
+        if (result == VK_SUCCESS) {
+            result = device.GetGraphicsQueue().Submit(submit_info, *frame->present_done);
+            if (out_of_memory(result)) {
+                // The GPU is idle, so nothing uses the frame's semaphore or fence: replace them
+                // with an unsignalled semaphore and a signalled fence, as a discard would leave.
+                LOG_ERROR(Render_Vulkan, "Discarding a frame failed again with {}, resetting it",
+                          string_VkResult(result));
+                // Both are made before either is replaced: a creation that throws leaves the frame
+                // as it was, so a retry can still submit it.
+                auto& dld = device.GetLogical();
+                vk::Semaphore fresh_render_ready = dld.CreateSemaphore({
+                    .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+                    .pNext = nullptr,
+                    .flags = 0,
+                });
+                vk::Fence present_done = dld.CreateFence({
+                    .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+                    .pNext = nullptr,
+                    .flags = VK_FENCE_CREATE_SIGNALED_BIT,
+                });
+                frame->render_ready = std::move(fresh_render_ready);
+                frame->present_done = std::move(present_done);
+                return;
+            }
+        }
     }
     if (result == VK_ERROR_DEVICE_LOST) {
         device.ReportLoss();
     }
-    // Nothing will signal the fence now, and the next use of this frame would wait on it for good.
-    LOG_ERROR(Render_Vulkan, "Discarding a frame failed ({})", string_VkResult(result));
-    frame->present_done = device.GetLogical().CreateFence({
-        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
-    });
+    vk::Check(result);
 }
 
 void PresentManager::CopyToSwapchain(Frame* frame) {
@@ -690,6 +721,9 @@ void PresentManager::CopyToSwapchain(Frame* frame) {
     case PresentEnd::Discarded:
         DiscardFrame(frame);
         break;
+    }
+    if (RecreateAfterEnd(end)) {
+        swapchain.MarkOutdated();
     }
 }
 

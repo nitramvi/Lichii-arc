@@ -17,6 +17,11 @@ struct Bindings {
     /// Descriptor set the stage's resources are declared in (SPIR-V). 0 everywhere except with
     /// graphics pipeline libraries (EDEN_NX2_GPL), where each stage has its own set.
     u32 descriptor_set{};
+    /// Bindings in descriptor set 1 (Profile::separate_texture_arrays).
+    u32 separate_texture{};
+    /// lichii-arc: graphics pipeline libraries (EDEN_NX2_GPL) use set index = stage index, so set
+    /// 1 is a stage's own: their large texture arrays stay in the stage's set.
+    bool no_separate_texture_arrays{};
 };
 
 } // namespace Shader::Backend

@@ -137,14 +137,9 @@ MemoryUsage UsageOfCacheIndex(u32 index) {
 
 StagingBufferPool::StagingBufferPool(const Device& device_, MemoryAllocator& memory_allocator_,
                                      Scheduler& scheduler_, const VideoCommon::ArenaClock* clock_,
-                                     u32 stream_divisor)
+                                     u32 stream_divisor, bool unshared)
     : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_}, clock{clock_},
-      // LICHII_STAGING_LOCK=1 (upstream #2910): the render recorders share this pool, so its
-      // requests and frees take a lock. Off by default.
-      shared_pool{clock == nullptr && scheduler.RenderRecordersEnabled() && [] {
-                      const char* value = std::getenv("LICHII_STAGING_LOCK");
-                      return value != nullptr && value[0] == '1';
-                  }()},
+      shared_pool{!unshared && clock == nullptr && scheduler.RenderRecordersEnabled()},
       stream_buffer_size{Common::AlignDown(GetStreamBufferSize(device) / stream_divisor,
                                            MAX_ALIGNMENT)},
       stream_ring{stream_buffer_size, MAX_ALIGNMENT} {
@@ -196,6 +191,14 @@ std::unique_lock<std::mutex> StagingBufferPool::LockSharedPool() {
     return lock;
 }
 
+std::unique_lock<std::mutex> StagingBufferPool::LockSharedPool() const {
+    std::unique_lock lock{pool_mutex, std::defer_lock};
+    if (shared_pool) {
+        lock.lock();
+    }
+    return lock;
+}
+
 u64 StagingBufferPool::Now() const noexcept {
     return clock ? clock->Now() : scheduler.CurrentTick();
 }
@@ -220,6 +223,22 @@ void StagingBufferPool::FreeDeferred(StagingBufferRef& ref) noexcept {
     StagingBuffers& cache_level = GetCache(ref.usage)[ref.log2_level];
     const bool retired = cache_level.RetireDeferred(ref.index, Now());
     ASSERT(retired);
+}
+
+void StagingBufferPool::ExtendTick(u64 from_tick) noexcept {
+    const auto lock = LockSharedPool();
+    const u64 now = Now();
+    if (now <= from_tick) {
+        return;
+    }
+    stream_ring.ExtendTick(from_tick, now);
+    for (StagingBuffers& level : upload_cache) {
+        for (StagingBuffer& entry : level.entries) {
+            if (!entry.retired && entry.tick >= from_tick && entry.tick < now) {
+                entry.tick = now;
+            }
+        }
+    }
 }
 
 void StagingBufferPool::TickFrame() {
@@ -248,12 +267,16 @@ auto StagingBufferPool::WithRegionFree(F&& f) const {
 }
 
 StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
-    const std::optional<size_t> offset = WithRegionFree(
-        [&](const auto& is_free) { return stream_ring.Allocate(size, Now(), is_free); });
+    std::optional<size_t> offset = stream_ring.TryAllocateFast(size);
+    if (!offset) [[unlikely]] {
+        offset = WithRegionFree(
+            [&](const auto& is_free) { return stream_ring.Allocate(size, Now(), is_free); });
+    }
     if (!offset) {
         // Avoid waiting for the previous usages to be free
         return GetStagingBuffer(size, MemoryUsage::Upload);
     }
+    const auto [epoch0, epoch1] = stream_ring.RegionEpochs(*offset, size);
     return StagingBufferRef{
         .buffer = *stream_buffer,
         .device_address = stream_buffer_address,
@@ -262,6 +285,8 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
         .usage{},
         .log2_level{},
         .index{},
+        .stream_epoch0 = epoch0,
+        .stream_epoch1 = epoch1,
     };
 }
 
