@@ -1159,30 +1159,43 @@ GraphicsPipeline::GraphicsPipeline(
                         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                         .descriptorCount = 1,
                         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
-                        .offset = 0,
-                        .size = sizeof(Shader::Backend::SPIRV::MeshEmulationDistributionConstants),
+                        .pImmutableSamplers = nullptr,
                     };
-                    distribution_layout = device.GetLogical().CreatePipelineLayout({
-                        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-                        .pNext = nullptr,
-                        .flags = 0,
-                        .setLayoutCount = 1,
-                        .pSetLayouts = &distribution_set,
-                        .pushConstantRangeCount = 1,
-                        .pPushConstantRanges = &range,
-                    });
-                    distribution_allocator = descriptor_pool.Allocator(
-                        device, scheduler, distribution_set, DescriptorBankInfo{
-                                                                 .storage_buffers = 4,
-                                                                 .score = 4,
-                                                             });
                 }
-            } else if (!uses_push_descriptor) {
-                descriptor_allocator =
-                    descriptor_pool.Allocator(device, scheduler, set_layout, stage_infos,
-                                              builder.UsesUpdateAfterBindPool());
+                distribution_set_layout = device.GetLogical().CreateDescriptorSetLayout({
+                    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                    .pNext = nullptr,
+                    .flags = 0,
+                    .bindingCount = static_cast<u32>(bindings.size()),
+                    .pBindings = bindings.data(),
+                });
+                const VkDescriptorSetLayout distribution_set{*distribution_set_layout};
+                const VkPushConstantRange range{
+                    .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                    .offset = 0,
+                    .size = sizeof(Shader::Backend::SPIRV::MeshEmulationDistributionConstants),
+                };
+                distribution_layout = device.GetLogical().CreatePipelineLayout({
+                    .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                    .pNext = nullptr,
+                    .flags = 0,
+                    .setLayoutCount = 1,
+                    .pSetLayouts = &distribution_set,
+                    .pushConstantRangeCount = 1,
+                    .pPushConstantRanges = &range,
+                });
+                distribution_allocator = descriptor_pool.Allocator(
+                    device, scheduler, distribution_set, DescriptorBankInfo{
+                                                             .storage_buffers = 4,
+                                                             .score = 4,
+                                                         });
             }
+        } else if (!uses_push_descriptor) {
+            descriptor_allocator = descriptor_pool.Allocator(device, scheduler, set_layout,
+                                                             stage_infos,
+                                                             builder.UsesUpdateAfterBindPool());
         }
+    }
     }
 
     // Shader cache v2: the emission is the CPU stage of the build's job.

@@ -183,14 +183,6 @@ StagingBufferPool::~StagingBufferPool() {
     }
 }
 
-std::unique_lock<std::mutex> StagingBufferPool::LockSharedPool() {
-    std::unique_lock lock{pool_mutex, std::defer_lock};
-    if (shared_pool) {
-        lock.lock();
-    }
-    return lock;
-}
-
 std::unique_lock<std::mutex> StagingBufferPool::LockSharedPool() const {
     std::unique_lock lock{pool_mutex, std::defer_lock};
     if (shared_pool) {

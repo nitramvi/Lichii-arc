@@ -4464,8 +4464,26 @@ ComputePipelineCacheEntry PipelineCache::CreatePrecompiledComputePipeline(
         auto emit_module = [this, path = precompiled_infos_path,
                             generation = kept_infos_generation.load(std::memory_order_acquire),
                             blob = precompiled_info_blobs[record.spirv[0]],
-                            hash](std::vector<u8>& kept_spirv) {
+                            hash](std::vector<u8>& kept_spirv, bool& uses_cooperative_matrix) {
             const std::vector<u32> code = ReadKeptSpirvWords(path, generation, blob, hash);
+            // The pipeline's stage flags follow the module: whether it declares cooperative
+            // matrices (OpCapability CooperativeMatrixKHR, 6022).
+            uses_cooperative_matrix = false;
+            for (size_t word = 5; word < code.size();) {
+                const u32 count = code[word] >> 16;
+                const u32 opcode = code[word] & 0xffff;
+                if (count == 0) {
+                    break;
+                }
+                if (opcode == 17 && count == 2 && word + 1 < code.size() && code[word + 1] == 6022) {
+                    uses_cooperative_matrix = true;
+                    break;
+                }
+                if (opcode != 17 && opcode != 11 && opcode != 10 && opcode != 14) {
+                    break; // Capabilities come first in a module.
+                }
+                word += count;
+            }
             // Kept compressed for frame dumps, as a translated pipeline keeps its own.
             kept_spirv = Common::Compression::CompressDataZSTD(
                 reinterpret_cast<const u8*>(code.data()), code.size() * sizeof(u32), 1);

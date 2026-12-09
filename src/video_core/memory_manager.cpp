@@ -387,7 +387,7 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr gpu_addr) const {
     }
     DAddr dev_addr;
     if (GetEntry(gpu_addr, true) != EntryType::Mapped) [[unlikely]] {
-        if (GetEntry(gpu_addr, false) != EntryType::Mapped) {
+        if (GetEntry(gpu_addr, false) != EntryType::Mapped)
             return std::nullopt;
         const DAddr dev_base = DAddr(page_table[PageEntryIndex(gpu_addr, false)]) << cpu_page_bits;
         dev_addr = dev_base + (gpu_addr & page_mask);

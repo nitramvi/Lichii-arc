@@ -2539,7 +2539,7 @@ void Maxwell3D::FrontCallMethod(Core::System& system, VideoCommon::GpuSplit& spl
     auto& fs = Front(system, split);
     if (method >= MacroRegistersStart) {
         if (StartsAnotherMacro(fs.executing_macro, method)) {
-            FrontRunMacro(system, split, fs);
+            FrontRunMacro(system, split, fs, fs.parameters);
         }
         if (fs.executing_macro == 0) {
             fs.executing_macro = method;
@@ -2626,7 +2626,7 @@ void Maxwell3D::FrontCallMultiMethod(Core::System& system, VideoCommon::GpuSplit
     auto& fs = Front(system, split);
     if (method >= MacroRegistersStart) {
         if (StartsAnotherMacro(fs.executing_macro, method)) {
-            FrontRunMacro(system, split, fs);
+            FrontRunMacro(system, split, fs, fs.parameters);
         }
         if (fs.executing_macro == 0) {
             fs.executing_macro = method;
