@@ -2,6 +2,26 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (09/12): 263 mejoras nuevas de Lichii
+
+**Merge de zortos293/Lichii `nx2` hasta el 09/12 (263 commits desde #2743) con todo lo nuestro.** Bat nuevo: `PRUEBA-novedades.bat` (preset calidad; lo baja `PRUEBA-vars.bat` la primera vez). Comparar en Kokiri, ~3 minutos.
+
+Lo de Lichii reemplaza nuestras versiones donde ahora hace lo mismo:
+- caché de traducción de direcciones de GPU (reemplaza `LICHII_TRANSLATION_CACHE`);
+- pool de imágenes genérico (`LICHII_IMAGE_POOL` sigue siendo el interruptor);
+- copias de consultas que esperan solo la última en Intel Windows (lo que hacía `LICHII_QUERY_WAIT_LAST`);
+- staging compartido y VMA con locks siempre (`LICHII_STAGING_LOCK`, `LICHII_VMA_LOCKS`);
+- texturas con orden GOB de Maxwell para TotK/Xenoblade Switch 2 Edition (#3269, #3272, #2807);
+- nuevo camino de transcodificación ASTC; la parte de GPU de `LICHII_TEXDECODE_EXACT`, `LICHII_ASTC_DISK_CACHE` y la medición de `LICHII_ASTC_DEFER_US` ya no se enganchan ahí (las dos últimas estaban apagadas);
+- write-backs del texture cache en tanda (se conservan el recorte de escena y las notas de thrash);
+- lista de juegos Spotlight (el port de SwapEntries de Fritchii queda obsoleto).
+
+Se conservan: XMX HMMA, GPL (las etapas de librería no separan arrays de texturas), SMART_FAST, SPLIT_OWNER, GUEST_FAST, MENU_FPS, MOVIE_NO_FOLLOW, OOT_TEX_GAP, DIAG, UPLOAD_COALESCE, WFI_DEFER (no cuando se sincronizaron consultas), LOW_POWER, BIG_PIPELINE_CACHE, precache de shaders y recetas, orden DMA de TotK NS2E, tamaño de índices de Switch 2. `LICHII_OCCL_FLAG` rehecho sobre la nueva sincronización de consultas de Lichii. El pase de disponibilidad para AMD ya no se usa.
+
+No traído de los forks (09/12): Orchid (base Eglantine/Eden, no Lichii): monitor exclusivo de dynarmic por línea de caché (73b6ed2f, 3 conflictos: corrida aparte), barrera del dispatch (f605e370, neutro en su medición y el código de Lichii es otro), blits 3D por rebanada (87af602b, cd612d22: Lichii ya tiene `CopyVolumeSlice`), punteros de pipelines desalojadas (834f22f6, 8 conflictos), HostTiming al cerrar (a1de9b0c), ampere TotK cavernas (8c5acc92, frontend de Orchid), LEA (12fa43f4), RADV y AMD (0a5923f0, fa305a9d), NUP codec 3 y AM/bcat (herramientas de Orchid). conongnang, Fritchii y Eglantine: sin commits nuevos desde el 04/12.
+
+Qué probar: OoT en Kokiri ~3 minutos con `PRUEBA-novedades.bat` (fps, tirones al entrar a zonas, consultas/lens flare con `LICHII_OCCL_FLAG`). Si aparece algo raro en luces/objetos que titilan: `LICHII_OCCL_FLAG=0`.
+
 ## Esta versión (28/11, tarde)
 
 **Objetivo: menos cortes de render pass en la GPU, menos trabajo al crear imágenes y menos texturas recortadas por falta de memoria (todos los juegos, OoT en especial).** Sigue todo lo de la versión anterior (ítem 30, TEX_SAME, HANDLE_TABLE_COUNT, ASTC_DEFER, preset calidad, LSFG x2).

@@ -61,7 +61,7 @@ REM    la ultima de cada tanda y no cada una (como ya se hacia en AMD; ~1,6 ms p
 REM    LICHII_PRESENT_SKIP_1TO1=1: si la imagen ya llega del tamano de la pantalla (FSR 4/XeSS a 1080p),
 REM    no se pasa otra vez por el FSR 1 del present (~0,7 ms; pierde solo el afilado extra del present).
 REM    0 = como antes. Si aparecen objetos que parpadean o desaparecen: LICHII_QUERY_WAIT_LAST=0.
-set "LICHII_QUERY_WAIT_LAST=1"
+REM    (09/12) Lichii ya lo hace solo en Intel con Windows: la variable no hace falta.
 set "LICHII_PRESENT_SKIP_1TO1=1"
 REM 11) (23/11) Generacion de cuadros LSFG x2 (Lossless Scaling, la misma del bat de 60 fps): el
 REM    juego corre a lo que da y se ven el doble de cuadros. Solo en la config de esta sesion: el bat
@@ -193,7 +193,7 @@ set "LICHII_SCENE_TRIM=1"
 set "LICHII_DEAD_TARGETS=1"
 set "LICHII_ASTC_RAM_CACHE=0"
 set "LICHII_ASTC_DEFER_US=0"
-set "LICHII_TRANSLATION_CACHE=1"
+REM    (09/12) LICHII_TRANSLATION_CACHE salio: Lichii trae su propia cache de direcciones de GPU.
 REM 31) (28/11 tarde) MEMORIA Y GPU:
 REM      - LICHII_IMAGE_POOL=1: las texturas/render targets que el recolector borra quedan unos segundos
 REM        para reusarse en vez de crear imagenes nuevas (OoT crea ~80 por segundo al mover la camara).
@@ -208,7 +208,7 @@ REM        subidas sin cortar el render pass (OoT en Intel Arc cortaba ~32 por c
 REM        vuelve a cargar toda la imagen). PR abierto de upstream zortos293/Lichii#2652 (de NoobOFN).
 REM        Si aparecen geometria o efectos rotos: 0.
 set "LICHII_IMAGE_POOL=1"
-set "LICHII_UPLOAD_REORDER=1"
+REM    (09/12) LICHII_UPLOAD_REORDER ya viene siempre en Lichii.
 set "LICHII_COMMIT_GROW=1"
 REM 15) PRESETS DE OoT (24/11). Si LICHII_OOT_PRESET tiene valor, pisa escalador y escala de arriba:
 REM      calidad = FSR 4 a 1440x810 -> 1080p (el mas lindo; ~24-27 fps a bateria)
@@ -265,7 +265,7 @@ REM        la capa que cambio, no el array entero.
 REM      - LSFG con flujo al 50% (02/12; antes 75%, y automatico = 100%; costaba 1,6 ms): la generacion de cuadros cuesta ~2,3 ms;
 REM        al 75% deberia bajar ~0,5-1 ms. Si los cuadros generados se ven peor, borrar esta linea.
 set "EDEN_NX2_ASTC_FUSED=1"
-set "EDEN_NX2_LAYER_UPLOAD_MIB=32"
+REM    (09/12) EDEN_NX2_LAYER_UPLOAD_MIB salio: Lichii ya sube solo las capas que cambiaron.
 powershell -NoProfile -Command "$f='user\config\qt-config.ini'; (Get-Content $f) -replace '^frame_gen_flow_scale_auto\\default=.*','frame_gen_flow_scale_auto\default=false' -replace '^frame_gen_flow_scale_auto=.*','frame_gen_flow_scale_auto=false' -replace '^frame_gen_flow_scale\\default=.*','frame_gen_flow_scale\default=false' -replace '^frame_gen_flow_scale=.*','frame_gen_flow_scale=50' | Set-Content $f"
 REM 36) (30/11 noche) Punto 3 del plan: OCCLUSION FLAGS (port de Fritchii). OoT hace cientos de
 REM      dibujos por cuadro solo para preguntar "se ve algo de esto?" (soles, luces, objetos tapados).
@@ -350,7 +350,7 @@ REM      LICHII_STAGING_LOCK: el area de copia compartida se usa de a un hilo po
 REM      LICHII_SPLIT_OWNER: solo el hilo dueno manda trabajo a la GPU; los demas le piden que lo
 REM      mande (arregla una GPU quieta esperando para siempre). Si algo se cuelga: poner 0.
 set "LICHII_VMA_LOCKS=1"
-set "LICHII_STAGING_LOCK=1"
+REM    (09/12) LICHII_STAGING_LOCK ya viene siempre en Lichii.
 set "LICHII_SPLIT_OWNER=1"
 REM 39) (30/11) Modo bateria: LICHII_LOW_POWER hace que los hilos que esperan duerman antes en vez
 REM      de quedarse girando. Le deja los watts a la GPU. Sirve en cualquier portatil a bateria.
@@ -359,6 +359,10 @@ if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_LOW_POWER=1"
 REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia (aca y no en
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4
+REM 49) (09/12) Version con las 263 mejoras nuevas de Lichii (hasta el 09/12). Ver NOTAS.md.
+REM      PRUEBA-novedades.bat: la misma prueba con el preset calidad y el log a archivo, para
+REM      comparar en Kokiri (3 minutos) contra la version anterior. Se baja una vez.
+if not exist "%~dp0PRUEBA-novedades.bat" curl.exe -s -L --fail -o "%~dp0PRUEBA-novedades.bat" "https://raw.githubusercontent.com/nitramvi/Lichii-arc/prueba/tools/lichii-arc/prueba/PRUEBA-novedades.bat"
 REM      Switch 1 (05/12): deja PRUEBA-switch1.bat y PRUEBA-switch1-limpio.bat al lado de PRUEBA.bat
 REM      (BotW/TotK con diagnostico; el log queda en log-switch1.txt). Se bajan una sola vez.
 set "PRUEBA_RAW=https://raw.githubusercontent.com/nitramvi/Lichii-arc/prueba/tools/lichii-arc/prueba"
