@@ -13,12 +13,12 @@ namespace {
 // Every field of Info is listed in VisitInfo below. An info that grows a field has to be listed
 // there too: this size check fails the build until it is (update the size with it).
 #if defined(_MSC_VER) && defined(_WIN64)
-static_assert(sizeof(Info) == 6992,
+static_assert(sizeof(Info) == 7024,
               "Shader::Info changed: list the new fields in VisitInfo, then update this size");
 // The descriptors are held in vectors, so a field they grow does not change sizeof(Info).
 static_assert(sizeof(ConstantBufferDescriptor) == 8 && sizeof(StorageBufferDescriptor) == 80 &&
                   sizeof(TextureBufferDescriptor) == 40 && sizeof(ImageBufferDescriptor) == 28 &&
-                  sizeof(TextureDescriptor) == 48 && sizeof(ImageDescriptor) == 36,
+                  sizeof(TextureDescriptor) == 48 && sizeof(ImageDescriptor) == 44,
               "A Shader::Info descriptor changed: list the new fields in its Visit function below, "
               "then update these sizes and PrecompiledInfosMagic (vk_pipeline_cache.cpp)");
 static_assert(sizeof(StorageWriteExtent) == 60,
@@ -245,6 +245,18 @@ void VisitImage(Io& io, D& d) {
     io(d.size_shift);
     io(d.is_byte_addressed);
     io(d.handle_program);
+    // read_format (std::optional): a presence flag, then the format.
+    bool has_read_format = d.read_format.has_value();
+    auto read_format = d.read_format.value_or(decltype(d.read_format)::value_type{});
+    io(has_read_format);
+    io(read_format);
+    if constexpr (!std::is_const_v<D>) {
+        if (has_read_format) {
+            d.read_format = read_format;
+        } else {
+            d.read_format.reset();
+        }
+    }
 }
 
 template <typename Io, typename D>
