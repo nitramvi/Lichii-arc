@@ -247,7 +247,7 @@ void VisitImage(Io& io, D& d) {
     io(d.handle_program);
     // read_format (std::optional): a presence flag, then the format.
     bool has_read_format = d.read_format.has_value();
-    auto read_format = d.read_format.value_or(decltype(d.read_format)::value_type{});
+    TexturePixelFormat read_format = d.read_format.value_or(TexturePixelFormat{});
     io(has_read_format);
     io(read_format);
     if constexpr (!std::is_const_v<D>) {
