@@ -2,6 +2,11 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (10/12, tarde): fp16 en Intel
+
+La traza con consola (10/12) muestra 38 ms de GPU por cuadro: dibujos ~17 ms, compute ~11 ms (un compute del juego a 1080p, `e40f5efb`, se lleva ~5 ms solo) y ~14 ms con la GPU parada esperando envíos. El emulador apagaba fp16 en todas las Intel con Windows por un crash viejo de Astral Chain; la Arc 140V (Xe2) hace fp16 al doble que fp32 y los shaders de Switch 2 usan mucho HFMA2. Nuevo `LICHII_INTEL_FP16=1` (prendido en PRUEBA-vars, ítem 50) lo deja prendido. Cambia el SPIR-V: la primera vez vuelve a preparar los shaders (puede tardar).
+Qué probar: PRUEBA.bat en Kokiri ~3 minutos (fps contra 25,5 de consola), y que no haya cosas rotas ni cierres.
+
 ## Esta versión (10/12, noche): agua arreglada en el código + menos copias de las occlusion flags
 
 - **Agua negra/roja de Kokiri:** la causa era que desde el merge del 09/12 Lichii pone los arrays grandes de texturas en el set 1, y con nuestras bibliotecas de pipelines (GPL) cada etapa tiene su propio set (el 1 es el del vertex shader): el agua leía otros descriptores. Ahora con GPL los arrays quedan en el set 0, como antes (lo mismo que hacía `EDEN_NX2_NO_SEPARATE_ARRAYS=1`, que se probó el 10/12 y devolvió el agua).

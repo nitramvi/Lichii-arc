@@ -276,6 +276,9 @@ REM      Si algo desaparece o titila (lens flare del sol, objetos lejanos), pone
 set "LICHII_OCCL_FLAG=1"
 REM    (10/12) Arrays de texturas en el set 0 como antes del merge: el agua de Kokiri sale negra/roja con GPL + set 1.
 set "EDEN_NX2_NO_SEPARATE_ARRAYS=1"
+REM 50) (10/12) LICHII_INTEL_FP16=1: deja fp16 en Intel (antes se apagaba por un crash viejo de Astral Chain).
+REM      La Arc 140V hace fp16 al doble de velocidad. Si algo se ve roto o se cierra: 0.
+set "LICHII_INTEL_FP16=1"
 REM    (10/12) EDEN_NX2_FLUSH_DRAWS=48 (envio cada 48 dibujos) probado en Kokiri: 23,9 vs 22,9 fps, dentro del ruido. No se deja.
 REM 37) (30/11 madrugada) Punto 1 del plan, con la traza de Pedro: ~260 tandas de subidas por
 REM      cuadro, cada una con dos esperas de la GPU. Mas o menos la mitad las cerraban copias que no lo

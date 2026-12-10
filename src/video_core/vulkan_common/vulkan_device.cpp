@@ -1172,7 +1172,15 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
         }
     }
 
-    if (features.shader_float16_int8.shaderFloat16 && is_intel_windows) {
+    // LICHII_INTEL_FP16=1: keep fp16 on Intel Windows. Xe2 (Arc 140V) runs fp16 at twice the fp32
+    // rate, and Switch 2 shaders lean on HFMA2; the crash below was Astral Chain on older drivers.
+    static const bool intel_fp16 = [] {
+        const char* const value = std::getenv("LICHII_INTEL_FP16");
+        return value != nullptr && value[0] != '\0' && value[0] != '0';
+    }();
+    if (features.shader_float16_int8.shaderFloat16 && is_intel_windows && intel_fp16) {
+        LOG_INFO(Render_Vulkan, "LICHII_INTEL_FP16: float16 kept on Intel");
+    } else if (features.shader_float16_int8.shaderFloat16 && is_intel_windows) {
         // Intel's compiler crashes when using fp16 on Astral Chain, disable it for the time being.
         LOG_WARNING(Render_Vulkan, "Intel has broken float16 math");
         features.shader_float16_int8.shaderFloat16 = false;
