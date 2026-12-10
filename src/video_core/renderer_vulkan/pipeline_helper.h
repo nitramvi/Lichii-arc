@@ -160,7 +160,11 @@ inline void WriteDescriptorBuffer(const Device& device, const DescriptorBufferLa
         const char* const value = std::getenv("EDEN_NX2_NO_SEPARATE_ARRAYS");
         return value != nullptr && value[0] != '\0' && value[0] != '0';
     }();
-    return !disabled && !device.UpdateAfterBindSampledLimits();
+    // Graphics pipeline libraries (EDEN_NX2_GPL) give each stage its own set (set 1 is the
+    // vertex stage's), so set 1 can't hold texture arrays there: with both, Ocarina's water in
+    // Kokiri sampled the wrong descriptors (opaque black or red).
+    return !disabled && !device.UpdateAfterBindSampledLimits() &&
+           !device.IsExtGraphicsPipelineLibrarySupported();
 }
 
 /// Whether a stage with these flags keeps its large texture arrays in set 1.

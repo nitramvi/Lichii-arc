@@ -2,6 +2,12 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (10/12, noche): agua arreglada en el código + menos copias de las occlusion flags
+
+- **Agua negra/roja de Kokiri:** la causa era que desde el merge del 09/12 Lichii pone los arrays grandes de texturas en el set 1, y con nuestras bibliotecas de pipelines (GPL) cada etapa tiene su propio set (el 1 es el del vertex shader): el agua leía otros descriptores. Ahora con GPL los arrays quedan en el set 0, como antes (lo mismo que hacía `EDEN_NX2_NO_SEPARATE_ARRAYS=1`, que se probó el 10/12 y devolvió el agua).
+- **`LICHII_OCCL_FLAG`:** la traza del 10/12 mostraba ~1.000 copias chicas por cuadro de las flags al espejo y ~450 copias de flags con una barrera cada una (~1,9 ms de GPU). Ahora se juntan: una copia por tramo de cada banco y una sola barrera.
+- Qué probar: PRUEBA-novedades.bat en Kokiri ~3 minutos: agua bien y fps (la última sin traza: ~22 fps, GPU ~32 ms).
+
 ## Esta versión (10/12): arreglo del agua negra
 
 En la prueba del 09/12 (build-162) el agua del arroyo de Kokiri salía negra; apagar `LICHII_OCCL_FLAG` e `LICHII_IMAGE_POOL` no la arreglaba (y sin OCCL_FLAG el bosque se veía demasiado brillante), así que las dos vuelven a 1. Se traen de Lichii los 4 arreglos posteriores al merge: #3293 y #3294 (las lecturas del hilo de atrás esperan a las escrituras de payload que quedaron pendientes en GPURender: en DK Bananza dejaban la escena en negro), #3300 (las trampas de lectura no se pierden al descachear una página) y #3315 (repack de vértices sin carrera: geometría negra que titila). Mismo bat: `PRUEBA-novedades.bat`, Kokiri ~3 minutos, mirar el agua.

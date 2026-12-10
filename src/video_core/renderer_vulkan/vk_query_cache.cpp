@@ -536,6 +536,13 @@ public:
         };
 
         std::optional<QueryCopyRange> next_copy;
+        struct MirrorSpan {
+            size_t bank;
+            size_t start;
+            size_t end;
+        };
+        std::vector<MirrorSpan> mirror_spans;
+        std::vector<VkBufferCopy> flag_copies;
         scan_ranges.clear();
         VideoCommon::ResolveSamplesQueryRanges(
             pending_sync, reset_boundaries, current_query, has_gpu_carry,
@@ -567,8 +574,16 @@ public:
                     // LICHII_OCCL_FLAG=1 (Fritchii a2797c7e15): flag runs are copied from the
                     // flag area, query runs from the pool (never a slot no query ran in).
                     const size_t bank_id = bank->GetIndex();
-                    scheduler.RequestOutsideRenderPassOperationContext();
-                    CopyFlagsToMirror(bank_id, start, count);
+                    // One mirror copy per bank span after the loop, not one per report (Ocarina
+                    // syncs ~1,000 reports a frame: 1.5 ms of tiny copies on an Arc 140V).
+                    if (!mirror_spans.empty() && mirror_spans.back().bank == bank_id &&
+                        start <= mirror_spans.back().end && start + count >= mirror_spans.back().start) {
+                        auto& span = mirror_spans.back();
+                        span.start = (std::min)(span.start, start);
+                        span.end = (std::max)(span.end, start + count);
+                    } else {
+                        mirror_spans.push_back({bank_id, start, start + count});
+                    }
                     size_t run = start;
                     while (run < start + count) {
                         const bool flag = IsFlagSlot(*bank, run);
@@ -582,36 +597,19 @@ public:
                             continue;
                         }
                         const VkDeviceSize bytes = (end - run) * SamplesQueryBank::QUERY_SIZE;
-                        scheduler.RequestOutsideRenderPassOperationContext();
-                        scheduler.Record([src = flag_buffer,
-                                          src_offset = (bank_id * SamplesQueryBank::BANK_SIZE +
-                                                        run) *
-                                                       SamplesQueryBank::QUERY_SIZE,
-                                          dst = resolve_buffer, dst_offset = copy_offset,
-                                          bytes](vk::CommandBuffer cmdbuf) {
-                            const VkBufferCopy copy{
-                                .srcOffset = src_offset,
-                                .dstOffset = dst_offset,
-                                .size = bytes,
-                            };
-                            cmdbuf.CopyBuffer(src, dst, copy);
-                            const VkBufferMemoryBarrier barrier{
-                                .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
-                                .pNext = nullptr,
-                                .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-                                .dstAccessMask =
-                                    VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT,
-                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                .buffer = dst,
-                                .offset = dst_offset,
-                                .size = bytes,
-                            };
-                            cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                                   VK_PIPELINE_STAGE_TRANSFER_BIT |
-                                                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                                   0, barrier);
-                        });
+                        const VkDeviceSize src_offset =
+                            (bank_id * SamplesQueryBank::BANK_SIZE + run) *
+                            SamplesQueryBank::QUERY_SIZE;
+                        // Contiguous flag runs go out as one copy, with one barrier for all of
+                        // them after the loop.
+                        if (!flag_copies.empty() &&
+                            flag_copies.back().srcOffset + flag_copies.back().size == src_offset &&
+                            flag_copies.back().dstOffset + flag_copies.back().size == copy_offset) {
+                            flag_copies.back().size += bytes;
+                        } else {
+                            flag_copies.push_back(VkBufferCopy{
+                                .srcOffset = src_offset, .dstOffset = copy_offset, .size = bytes});
+                        }
                         copy_offset += bytes;
                         run = end;
                     }
@@ -642,6 +640,28 @@ public:
             });
         if (next_copy) {
             copy_range(*next_copy);
+        }
+        if (!mirror_spans.empty() || !flag_copies.empty()) {
+            scheduler.RequestOutsideRenderPassOperationContext();
+            for (const MirrorSpan& span : mirror_spans) {
+                CopyFlagsToMirror(span.bank, span.start, span.end - span.start);
+            }
+        }
+        if (!flag_copies.empty()) {
+            scheduler.Record([src = flag_buffer, dst = resolve_buffer,
+                              copies = std::move(flag_copies)](vk::CommandBuffer cmdbuf) {
+                cmdbuf.CopyBuffer(src, dst, copies);
+                static constexpr VkMemoryBarrier FLAG_COPY_BARRIER{
+                    .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                    .pNext = nullptr,
+                    .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                    .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT,
+                };
+                cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                       VK_PIPELINE_STAGE_TRANSFER_BIT |
+                                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                       0, FLAG_COPY_BARRIER);
+            });
         }
         for (const auto& range : scan_ranges) {
             queries_prefix_scan_pass->Run(*accumulation_buffer, *buffers[resolve_buffers[1]],
