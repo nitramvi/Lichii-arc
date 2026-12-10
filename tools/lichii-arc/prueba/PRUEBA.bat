@@ -47,7 +47,8 @@ for /f "usebackq tokens=* delims=" %%L in (`findstr /r /i /c:"^[ 	]*set[ 	][ 	]*
 
 :nuevas
 REM --- 2) Variables de esta prueba: estan en PRUEBA-vars.bat, que se baja junto con el exe ---
-if exist "%~dp0PRUEBA-vars.bat" call "%~dp0PRUEBA-vars.bat"
+REM    PRUEBA_MODO=limpio (PRUEBA-limpio.bat): sin las variables de prueba, solo la configuracion del bat principal.
+if /i not "%PRUEBA_MODO%"=="limpio" if exist "%~dp0PRUEBA-vars.bat" call "%~dp0PRUEBA-vars.bat"
 
 REM --- 3) Lanzar con los mismos argumentos que el bat principal ---
 set "PRUEBA_LANZAR="
