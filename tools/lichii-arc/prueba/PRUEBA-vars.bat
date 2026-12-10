@@ -276,6 +276,8 @@ REM      Si algo desaparece o titila (lens flare del sol, objetos lejanos), pone
 set "LICHII_OCCL_FLAG=1"
 REM    (10/12) Arrays de texturas en el set 0 como antes del merge: el agua de Kokiri sale negra/roja con GPL + set 1.
 set "EDEN_NX2_NO_SEPARATE_ARRAYS=1"
+REM    (10/12) Envio a la GPU cada 48 dibujos en vez de 128: la traza mostraba la GPU ~11 ms por cuadro parada esperando trabajo.
+set "EDEN_NX2_FLUSH_DRAWS=48"
 REM 37) (30/11 madrugada) Punto 1 del plan, con la traza de Pedro: ~260 tandas de subidas por
 REM      cuadro, cada una con dos esperas de la GPU. Mas o menos la mitad las cerraban copias que no lo
 REM      necesitan (copias al principio del envio y copias sin barreras). LICHII_UPLOAD_COALESCE las
