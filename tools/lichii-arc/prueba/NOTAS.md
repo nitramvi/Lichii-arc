@@ -2,6 +2,10 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (10/12): arreglo del agua negra
+
+En la prueba del 09/12 (build-162) el agua del arroyo de Kokiri salía negra; apagar `LICHII_OCCL_FLAG` e `LICHII_IMAGE_POOL` no la arreglaba (y sin OCCL_FLAG el bosque se veía demasiado brillante), así que las dos vuelven a 1. Se traen de Lichii los 4 arreglos posteriores al merge: #3293 y #3294 (las lecturas del hilo de atrás esperan a las escrituras de payload que quedaron pendientes en GPURender: en DK Bananza dejaban la escena en negro), #3300 (las trampas de lectura no se pierden al descachear una página) y #3315 (repack de vértices sin carrera: geometría negra que titila). Mismo bat: `PRUEBA-novedades.bat`, Kokiri ~3 minutos, mirar el agua.
+
 ## Esta versión (09/12): 263 mejoras nuevas de Lichii
 
 **Merge de zortos293/Lichii `nx2` hasta el 09/12 (263 commits desde #2743) con todo lo nuestro.** Bat nuevo: `PRUEBA-novedades.bat` (preset calidad; lo baja `PRUEBA-vars.bat` la primera vez). Comparar en Kokiri, ~3 minutos.
