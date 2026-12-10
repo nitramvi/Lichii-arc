@@ -216,8 +216,8 @@ REM      rapido  = FSR 4 a 960x540  -> 1080p (mas fps, FSR 4 disimula la baja re
 REM      consola = el escalado propio del juego, como la Switch 2 (FSR 1 + SMAA)
 REM      dibujo  = XeSS a 960x540 -> 1080p (el mas rapido, se ve "dibujado")
 REM      Vacio (set "LICHII_OOT_PRESET=") = usa LICHII_OOT_UPSCALER y LICHII_OOT_RENDER_SCALE sueltos.
-REM      Los bats PRUEBA-calidad/rapido/consola/dibujo.bat ya traen el suyo; esta linea es para PRUEBA.bat.
-if not defined LICHII_OOT_PRESET set "LICHII_OOT_PRESET=calidad"
+REM      (10/12) Pedro eligio consola como base: PRUEBA.bat lo usa salvo que otro bat ponga otro preset.
+if not defined LICHII_OOT_PRESET set "LICHII_OOT_PRESET=consola"
 if /i "%LICHII_OOT_PRESET%"=="calidad" set "LICHII_OOT_UPSCALER=fsr4"
 if /i "%LICHII_OOT_PRESET%"=="calidad" set "LICHII_OOT_RENDER_SCALE=performance"
 if /i "%LICHII_OOT_PRESET%"=="rapido" set "LICHII_OOT_UPSCALER=fsr4"
@@ -363,9 +363,6 @@ REM      fsr4: baja fsr4-vk.dll a user\fidelityfx la primera vez y cuando cambia
 REM      PRUEBA.bat, porque PRUEBA-vars.bat es lo que se actualiza solo en la Claw)
 if /i "%LICHII_OOT_UPSCALER%"=="fsr4" if defined PRUEBA_URL call :bajar_fsr4
 REM 49) (09/12) Version con las 263 mejoras nuevas de Lichii (hasta el 09/12). Ver NOTAS.md.
-REM      PRUEBA-novedades.bat: la misma prueba con el preset calidad y el log a archivo, para
-REM      comparar en Kokiri (3 minutos) contra la version anterior. Se baja una vez.
-if not exist "%~dp0PRUEBA-novedades.bat" curl.exe -s -L --fail -o "%~dp0PRUEBA-novedades.bat" "https://raw.githubusercontent.com/nitramvi/Lichii-arc/prueba/tools/lichii-arc/prueba/PRUEBA-novedades.bat"
 REM      Switch 1 (05/12): deja PRUEBA-switch1.bat y PRUEBA-switch1-limpio.bat al lado de PRUEBA.bat
 REM      (BotW/TotK con diagnostico; el log queda en log-switch1.txt). Se bajan una sola vez.
 set "PRUEBA_RAW=https://raw.githubusercontent.com/nitramvi/Lichii-arc/prueba/tools/lichii-arc/prueba"
