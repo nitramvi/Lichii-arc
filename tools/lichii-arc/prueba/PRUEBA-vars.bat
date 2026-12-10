@@ -207,7 +207,8 @@ REM      - LICHII_UPLOAD_REORDER=1: una subida a un bufer que la GPU ya termino 
 REM        subidas sin cortar el render pass (OoT en Intel Arc cortaba ~32 por cuadro, cada corte guarda y
 REM        vuelve a cargar toda la imagen). PR abierto de upstream zortos293/Lichii#2652 (de NoobOFN).
 REM        Si aparecen geometria o efectos rotos: 0.
-set "LICHII_IMAGE_POOL=1"
+REM    (10/12) Apagada para ver si es la causa del agua negra del arroyo de Kokiri (build-162).
+set "LICHII_IMAGE_POOL=0"
 REM    (09/12) LICHII_UPLOAD_REORDER ya viene siempre en Lichii.
 set "LICHII_COMMIT_GROW=1"
 REM 15) PRESETS DE OoT (24/11). Si LICHII_OOT_PRESET tiene valor, pisa escalador y escala de arriba:
@@ -273,7 +274,8 @@ REM      Cada uno usaba una consulta de la GPU; ahora los que no pintan nada esc
 REM      memoria y la respuesta sale de ahi, sin consulta. 1 = prendido, 2 = verificar (las consultas
 REM      siguen mandando y el log cuenta si la marca coincide), 0 = apagado.
 REM      Si algo desaparece o titila (lens flare del sol, objetos lejanos), poner 0.
-set "LICHII_OCCL_FLAG=1"
+REM    (10/12) Apagada para ver si es la causa del agua negra del arroyo de Kokiri (build-162).
+set "LICHII_OCCL_FLAG=0"
 REM 37) (30/11 madrugada) Punto 1 del plan, con la traza de Pedro: ~260 tandas de subidas por
 REM      cuadro, cada una con dos esperas de la GPU. Mas o menos la mitad las cerraban copias que no lo
 REM      necesitan (copias al principio del envio y copias sin barreras). LICHII_UPLOAD_COALESCE las
