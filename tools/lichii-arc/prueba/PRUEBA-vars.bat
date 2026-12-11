@@ -318,6 +318,10 @@ REM 41) (01/12) Cierre rapido: LICHII_BIG_PIPELINE_CACHE no reescribe el cache d
 REM      driver (7 GB en OoT) si crecio menos de LICHII_BIG_PIPELINE_CACHE_MIN_MIB (256). Antes
 REM      tardaba 28 s en cada salida con zonas nuevas.
 set "LICHII_BIG_PIPELINE_CACHE=1"
+REM      (11/12) Temporal hasta el build-167: con 256 MiB el build-166 no guardaba los 2042
+REM      pipelines que rearma al arrancar (crecen 70 MB sobre 9 GB) y cada arranque tardaba 90 s.
+REM      Con 32 MiB se guardan una vez al terminar la carga. El build-167 lo hace en codigo.
+set "LICHII_BIG_PIPELINE_CACHE_MIN_MIB=32"
 REM      LICHII_MACRO_SPLIT: si una tanda de comandos arranca otra macro de la GPU, termina la
 REM      anterior en vez de pasarle los parametros de la siguiente (Kirby). De Orchid/Eglantine.
 set "LICHII_MACRO_SPLIT=1"
