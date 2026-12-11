@@ -79,7 +79,9 @@ REM 16) (24/11) PRECISION DE GPU para bajar CPU: LICHII_OOT_GPU_ACC = alta (la d
 REM      (menos sincronizacion CPU-GPU; puede haber algun glitch). Se escribe en qt-config.ini en cada
 REM      arranque, asi PRUEBA.bat y los otros bats vuelven solos a "alta".
 REM      El hilo de render (EDEN_NX2_RENDER_FOLLOWER=1) lo prende PRUEBA-normal-hilo.bat.
-if not defined LICHII_OOT_GPU_ACC set "LICHII_OOT_GPU_ACC=alta"
+REM      (11/12) Prueba con normal: la traza mostro que con alta cada acquire vacia el hilo
+REM      de la GPU (~7000/s, medio segundo de cada segundo esperando). Pedro eligio probarla.
+if not defined LICHII_OOT_GPU_ACC set "LICHII_OOT_GPU_ACC=normal"
 set "PRUEBA_ACC=1"
 if /i "%LICHII_OOT_GPU_ACC%"=="normal" set "PRUEBA_ACC=0"
 powershell -NoProfile -Command "$f='user\config\qt-config.ini'; (Get-Content $f) -replace '^gpu_accuracy\\default=.*','gpu_accuracy\default=false' -replace '^gpu_accuracy=.*','gpu_accuracy=%PRUEBA_ACC%' | Set-Content $f"
