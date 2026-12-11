@@ -1629,6 +1629,31 @@ PipelineCache::~PipelineCache() {
              live, retired,
              std::chrono::duration<double>(std::chrono::steady_clock::now() - destroy_begin)
                  .count());
+    // lichii-arc: freeing Intel's 9 GB driver cache of Ocarina of Time takes 15-18 s in one
+    // driver call. Freed here, with a heartbeat, the frontend sees the shutdown still moves;
+    // as a member it went after this destructor without one, and build-166 passed the 20 s
+    // stop timeout and exited forced.
+    if (vulkan_pipeline_cache) {
+        const auto cache_begin = std::chrono::steady_clock::now();
+        std::jthread heartbeat([](std::stop_token stop) {
+            std::mutex mutex;
+            std::condition_variable_any wake;
+            std::unique_lock lock{mutex};
+            while (!wake.wait_for(lock, stop, std::chrono::milliseconds{500},
+                                  [] { return false; })) {
+                if (stop.stop_requested()) {
+                    break;
+                }
+                Common::NoteShutdownProgress();
+            }
+        });
+        vulkan_pipeline_cache.reset();
+        heartbeat.request_stop();
+        heartbeat.join();
+        LOG_INFO(Render_Vulkan, "Shutdown: driver pipeline cache freed in {:.1f} s",
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - cache_begin)
+                     .count());
+    }
 }
 
 void PipelineCache::SaveUsedPipelines() {
@@ -2946,7 +2971,7 @@ void PipelineCache::LoadPipelinesV2(u64 title_id,
     // precompiled preparation above joins its own builds before it returns.
     if (use_vulkan_pipeline_cache) {
         SerializeVulkanPipelineCache(vulkan_pipeline_cache_filename, vulkan_pipeline_cache,
-                                     CACHE_VERSION);
+                                     CACHE_VERSION, nullptr, true);
         size_t size = 0;
         vulkan_pipeline_cache.Read(&size, nullptr);
         last_cache_size.store(size, std::memory_order_relaxed);
@@ -7566,7 +7591,8 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
 
 bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& filename,
                                                  const vk::PipelineCache& pipeline_cache,
-                                                 u32 cache_version, bool* whole) {
+                                                 u32 cache_version, bool* whole,
+                                                 bool after_boot_builds) {
     // Read before the file is opened: a cache read that failed, or that gave less than a cache
     // header, leaves the file as it was instead of replacing it with a cache no driver can use.
     if (whole != nullptr) {
@@ -7593,12 +7619,18 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
             const char* value = std::getenv("LICHII_BIG_PIPELINE_CACHE_MIN_MIB");
             return size_t{value != nullptr ? std::strtoull(value, nullptr, 10) : 256} << 20;
         }();
+        // After the boot builds the threshold is 1 MiB: pipelines the boot had to build again
+        // (a new build changed their shaders) are written once, there, not at every boot. With
+        // the 256 MiB threshold build-166 rebuilt its 2,042 boot pipelines at every start (90 s
+        // instead of 20 s): they made the 9 GB cache grow only 70 MB.
+        const size_t growth_needed =
+            after_boot_builds ? (std::min)(min_growth, size_t{1} << 20) : min_growth;
         const size_t on_disk = vulkan_cache_bytes_on_disk.load();
         if (skip_unchanged && on_disk != 0 && std::filesystem::exists(filename)) {
             size_t current_size = 0;
             pipeline_cache.Read(&current_size, nullptr);
             if (current_size >= on_disk &&
-                current_size - on_disk < (std::max)(min_growth, size_t{1})) {
+                current_size - on_disk < (std::max)(growth_needed, size_t{1})) {
                 LOG_INFO(Render_Vulkan,
                          "Vulkan driver pipeline cache {} ({} MiB, {} KiB more), not written "
                          "again",

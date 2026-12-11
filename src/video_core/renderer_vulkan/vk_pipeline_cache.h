@@ -498,7 +498,7 @@ private:
     /// read (VK_INCOMPLETE) and the smaller cache the driver returned was written instead.
     bool SerializeVulkanPipelineCache(const std::filesystem::path& filename,
                                       const vk::PipelineCache& pipeline_cache, u32 cache_version,
-                                      bool* whole = nullptr);
+                                      bool* whole = nullptr, bool after_boot_builds = false);
 
     /// Sets vulkan_pipeline_cache_restored when the file's contents were read back.
     vk::PipelineCache LoadVulkanPipelineCache(const std::filesystem::path& filename,
