@@ -442,6 +442,10 @@ void MaxwellDMA::CopyPitchToBlockLinear() {
     } else {
         swizzle.template operator()<Tegra::Memory::GuestMemoryFlags::UnsafeReadCachedWrite>();
     }
+    if (dst_native) {
+        memory_manager.FlushCaching();
+        rasterizer->AccessAccelerateDMA().MarkNativeLayout(dst_addr, dst_size);
+    }
 }
 
 void MaxwellDMA::CopyBlockLinearToBlockLinear() {
@@ -490,22 +494,28 @@ void MaxwellDMA::CopyBlockLinearToBlockLinear() {
     // Before the views below, which can flush GPU-written images and clear what this checks.
     const bool src_native = NativeTilingAt(regs.offset_in, src_size);
     const bool dst_native = NativeTilingAt(regs.offset_out, dst_size);
-    Tegra::Memory::GpuGuestMemory<u8, Tegra::Memory::GuestMemoryFlags::SafeRead> tmp_read_buffer(
-        memory_manager, regs.offset_in, src_size, &read_buffer);
-    Tegra::Memory::GpuGuestMemoryScoped<u8, Tegra::Memory::GuestMemoryFlags::SafeReadCachedWrite>
-        tmp_write_buffer(memory_manager, regs.offset_out, dst_size, &write_buffer);
+    {
+        Tegra::Memory::GpuGuestMemory<u8, Tegra::Memory::GuestMemoryFlags::SafeRead> tmp_read_buffer(
+            memory_manager, regs.offset_in, src_size, &read_buffer);
+        Tegra::Memory::GpuGuestMemoryScoped<u8, Tegra::Memory::GuestMemoryFlags::SafeReadCachedWrite>
+            tmp_write_buffer(memory_manager, regs.offset_out, dst_size, &write_buffer);
 
-    UnswizzleSubrect(intermediate_buffer, tmp_read_buffer, bytes_per_pixel, src_width, src.height,
-                     src.depth, src_x_offset, src.origin.y, x_elements, regs.line_count,
-                     src.block_size.height, src.block_size.depth, pitch,
-                     src_native, false,
-                     VideoCommon::DmaPreserve() ? src.layer : 0);
+        UnswizzleSubrect(intermediate_buffer, tmp_read_buffer, bytes_per_pixel, src_width, src.height,
+                         src.depth, src_x_offset, src.origin.y, x_elements, regs.line_count,
+                         src.block_size.height, src.block_size.depth, pitch,
+                         src_native, false,
+                         VideoCommon::DmaPreserve() ? src.layer : 0);
 
-    SwizzleSubrect(tmp_write_buffer, intermediate_buffer, bytes_per_pixel, dst_width, dst.height,
-                   dst.depth, dst_x_offset, dst.origin.y, x_elements, regs.line_count,
-                   dst.block_size.height, dst.block_size.depth, pitch,
-                   dst_native, false,
-                   VideoCommon::DmaPreserve() ? dst.layer : 0);
+        SwizzleSubrect(tmp_write_buffer, intermediate_buffer, bytes_per_pixel, dst_width, dst.height,
+                       dst.depth, dst_x_offset, dst.origin.y, x_elements, regs.line_count,
+                       dst.block_size.height, dst.block_size.depth, pitch,
+                       dst_native, false,
+                       VideoCommon::DmaPreserve() ? dst.layer : 0);
+    }
+    if (dst_native) {
+        memory_manager.FlushCaching();
+        rasterizer->AccessAccelerateDMA().MarkNativeLayout(regs.offset_out, dst_size);
+    }
 }
 
 void MaxwellDMA::ReleaseSemaphore() {

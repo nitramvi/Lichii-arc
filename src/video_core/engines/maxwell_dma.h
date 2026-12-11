@@ -101,6 +101,11 @@ public:
                                       [[maybe_unused]] size_t size) {
         return false;
     }
+
+    /// Record that a software block-linear DMA write placed native-order bytes into
+    /// `[address, address + size)`, restoring native layout provenance after write invalidation.
+    virtual void MarkNativeLayout([[maybe_unused]] GPUVAddr address, [[maybe_unused]] size_t size) {
+    }
 };
 
 /**

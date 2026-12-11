@@ -64,6 +64,8 @@ public:
 
     bool UsesMaxwellGobLayout(GPUVAddr address, size_t size) override;
 
+    void MarkNativeLayout(GPUVAddr address, size_t size) override;
+
 private:
     template <bool IS_IMAGE_UPLOAD>
     bool DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
