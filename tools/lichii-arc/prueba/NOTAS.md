@@ -2,6 +2,14 @@
 
 Una sola rama y un solo release (`prueba-claw`). En la Claw: `PRUEBA.bat` + `lichii-prueba.exe`; el bat baja solo cada versión nueva.
 
+## Esta versión (11/12): 77 mejoras nuevas de Lichii + fp16
+
+**Merge de zortos293/Lichii `nx2` hasta #3388 (77 commits desde #3315).** Lo que más importa acá: TotK y BotW Switch 2 Edition leen bien las texturas con orden GOB (#3342, reemplaza nuestro arreglo de TotK), arreglos de Metroid Prime 4 NS2, clears enmascarados que escribían profundidad 0 (#3318), ATOM/RED INC/DEC, un storage view por tipo de textura, válvula de drenaje del puller (e08c0b31), FSR 3.1 con escalado dinámico, FlyHigh v0.15.3, nuevas instrucciones Ampere en el traductor de shaders. El workflow de CI queda el nuestro (el de upstream cambió PGO/caché y publicaría otro release). Sigue `LICHII_INTEL_FP16=1` del build anterior.
+
+No traído de los forks (11/12): Eglantine c8fa293 (guardar la caché de pipelines sin borrar la anterior si falla: lo nuestro ya escribe a .tmp y renombra), a12a603 (ScratchBuffer al leer NUP: su código de NUP es otro y la ganancia es chica), 5a15a70/a544924 (lowering Maxwell para vertex shaders de MK World: cambio de Eglantine para NVIDIA), 7f0c98b y e78eb3c (build de Android y MinGW), 157492d (benchmarks de MK World), 335ce79/3c7cf42 (versión y changelog). Orchid (MythosOfs/orchid): el repo ya no es público. conongnang y Fritchii: sin commits desde el 09/12.
+
+Qué probar: PRUEBA.bat (consola) en Kokiri ~3 minutos: fps contra 25,5, y si fp16 rompe algo (`LICHII_INTEL_FP16=0`). La primera vez vuelve a preparar shaders.
+
 ## Esta versión (10/12, tarde): fp16 en Intel
 
 La traza con consola (10/12) muestra 38 ms de GPU por cuadro: dibujos ~17 ms, compute ~11 ms (un compute del juego a 1080p, `e40f5efb`, se lleva ~5 ms solo) y ~14 ms con la GPU parada esperando envíos. El emulador apagaba fp16 en todas las Intel con Windows por un crash viejo de Astral Chain; la Arc 140V (Xe2) hace fp16 al doble que fp32 y los shaders de Switch 2 usan mucho HFMA2. Nuevo `LICHII_INTEL_FP16=1` (prendido en PRUEBA-vars, ítem 50) lo deja prendido. Cambia el SPIR-V: la primera vez vuelve a preparar los shaders (puede tardar).
