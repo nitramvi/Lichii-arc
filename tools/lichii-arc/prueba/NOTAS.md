@@ -260,3 +260,10 @@ Qué probar: OoT (sesión normal, ver que no haya texturas rotas) y algún juego
 
 - La primera carga puede tardar más: cambian versiones de caché de sombreadores.
 - LICHII_OOT_TEX_GAP=1 enciende el parche de compactación de texturas de upstream.
+
+## 13/12: build-167
+
+- Merge de Lichii hasta #3487 (pantalla de ajustes nueva con ajustes rápidos por juego, y salida para el tambor RenHDrum). Forks sin novedades.
+- El caché de pipelines del driver se guarda una vez al terminar la carga si creció (antes, con el umbral de 256 MiB, cada arranque del build-166 tardaba 90 s). Se saca `LICHII_BIG_PIPELINE_CACHE_MIN_MIB=32`.
+- Al cerrar, el caché de 9 GB se libera avisando que el cierre sigue avanzando (el build-166 pasaba el límite de 20 s y salía forzado).
+- Precisión de GPU: queda baja (`LICHII_OOT_GPU_ACC=normal`), +1 a +2,5 fps en Kokiri.
