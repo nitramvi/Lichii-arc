@@ -93,7 +93,8 @@ public:
     void FlushDeferred();
     /// Whether the last submit is old enough, the GPU has completed it, and work is waiting
     /// outside a render pass. Called by the recording thread before starting a draw or dispatch.
-    bool IdleGpuAwaitsWork();
+    /// allow_in_pass: LICHII_IDLE_FLUSH_IN_PASS, an idle GPU may also end the open render pass.
+    bool IdleGpuAwaitsWork(bool allow_in_pass = false);
     /// Threads other than the split's back: waits until tick is submitted, asking the back to
     /// submit deferred work (logged every 2 s while it waits). False only when the back thread
     /// is not running, so nothing will submit it: the caller then submits it itself.

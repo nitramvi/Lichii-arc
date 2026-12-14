@@ -271,3 +271,9 @@ Qué probar: OoT (sesión normal, ver que no haya texturas rotas) y algún juego
 ## 13/12 noche: build-168
 
 - El escalado 3/4 del juego (`e40f5efb`, ~5 ms por cuadro) es una red neuronal: 176 HMMA por hilo. Con `LICHII_XMX_HMMA` cada HMMA 16x8x16 usaba 4 multiplicaciones 8x16x16 de la Arc con la mitad de las columnas y de K en cero. Nuevo `LICHII_XMX_HMMA_T=1`: calcula D^T = B^T·A^T, que llena el bloque 8x16 entero, así son 2 multiplicaciones y 5 escrituras menos a memoria compartida por HMMA. Tiene su propio self-test bit a bit al arrancar (el log dice "fp16, transposed"); si falla, vuelve solo al camino anterior.
+
+## 14/12: build-169
+- Traza del 168: el escalado del juego (e40f5efb) bajó de 5,0 a 3,7 ms con LICHII_XMX_HMMA_T. La GPU queda ~7,6 ms por cuadro ociosa mientras el hilo de render graba pases largos (100+ dibujos): IdleGpuAwaitsWork no mandaba nada con un render pass abierto.
+- `LICHII_IDLE_FLUSH_IN_PASS=16`: con la GPU sin trabajo y 16+ dibujos grabados desde el último envío, se corta el pase y se manda.
+- `LICHII_MASK_ABS_FOLD=1`: Eglantine e999b93c49 (IABS de máscaras de predicado, vkDeviceLost en NVIDIA con Mario Kart World).
+- Revisado sin aplicar: HeyListen/Longshot ASTC opaco a BC1 (ya lo tenemos: astc_opaque) y gris a BC5 (mismo tamaño que BC3, no ahorra); Eglantine nx2-experimental (NVN por HLE, ScarletNX, page tracker: otra arquitectura); audio sin cortes de Eglantine 3fad93614e (choca con nuestro sink_stream y no hay cortes reportados); NX2navi, conongnang, Fritchii y upstream sin novedades; Triforce no se pudo leer (host bloqueado).

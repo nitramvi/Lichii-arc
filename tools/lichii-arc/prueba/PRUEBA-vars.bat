@@ -361,6 +361,11 @@ REM      con la mitad en ceros. Transpuesta llena el bloque 8x16 entero: 2 opera
 REM      escrituras a memoria compartida. Se prueba al arrancar contra el resultado exacto de la
 REM      consola; si no da igual, queda apagado solo. Para apagarlo: poner 0.
 set "LICHII_XMX_HMMA_T=1"
+REM 14/12 build-169: con la GPU sin trabajo, cortar el render pass y mandar lo grabado
+REM (traza 14/12: ~7,6 ms por cuadro de GPU ociosa esperando lotes de dibujos). 0 = apagado.
+set "LICHII_IDLE_FLUSH_IN_PASS=16"
+REM Eglantine e999b93c49: IABS de mascaras de predicado sin la absoluta del driver (NVIDIA).
+set "LICHII_MASK_ABS_FOLD=1"
 REM 48) (03/12 noche) Estabilidad con el hilo de renderizado aparte. Todos los juegos.
 REM      LICHII_VMA_LOCKS: la memoria de video se protege sola cuando dos hilos piden a la vez.
 REM      LICHII_STAGING_LOCK: el area de copia compartida se usa de a un hilo por vez.

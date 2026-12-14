@@ -7293,8 +7293,23 @@ void RasterizerVulkan::FlushWork(bool ends_pass) {
     }
     auto action = SubmissionPolicy::Advance(draw_counter, native, android, budget, legacy_budget,
                                             pass_boundary);
+    // LICHII_IDLE_FLUSH_IN_PASS=<draws> (off by default): when the GPU has run out of work, a
+    // render pass with at least that many draws recorded since the last submit is ended and
+    // sent too, instead of waiting for the budget (trace 14/12: 7.6 ms of GPU idle a frame).
+    static const u32 idle_in_pass_draws = [] {
+        const char* value = std::getenv("LICHII_IDLE_FLUSH_IN_PASS");
+        const long parsed = value != nullptr ? std::strtol(value, nullptr, 10) : 0L;
+        const u32 draws = parsed > 0 ? static_cast<u32>(std::min(parsed, 100000L)) : 0U;
+        if (draws != 0) {
+            LOG_INFO(Render_Vulkan,
+                     "LICHII_IDLE_FLUSH_IN_PASS: an idle GPU ends a render pass after {} draws",
+                     draws);
+        }
+        return draws;
+    }();
     if (action != SubmissionPolicy::Action::Flush && native && !android &&
-        scheduler.IdleGpuAwaitsWork()) {
+        scheduler.IdleGpuAwaitsWork(idle_in_pass_draws != 0 &&
+                                    draw_counter >= idle_in_pass_draws)) {
         draw_counter = 0;
         action = SubmissionPolicy::Action::Flush;
     }
