@@ -54,7 +54,8 @@ constexpr u32 COOPERATIVE_HMMA_TEST_LANE_WORDS = 10;
 /// With wide_m set, the LICHII_XMX_HMMA lowering on K=16 tiles of wide_m x wide_n instead.
 [[nodiscard]] std::vector<u32> EmitCooperativeHmmaTileTest(u32 spirv_version, u32 wide_m = 0,
                                                            u32 wide_n = 0,
-                                                           bool f16_accumulator = false);
+                                                           bool f16_accumulator = false,
+                                                           bool transposed = false);
 
 /// Index the emulation writes for every corner of an unused or invalid primitive. The vertex
 /// shader clips it before rasterization.

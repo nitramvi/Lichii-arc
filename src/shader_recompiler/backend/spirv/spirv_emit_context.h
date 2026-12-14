@@ -179,6 +179,9 @@ struct CooperativeHmmaTypes {
     u32 wide_n{};
     /// The wide tiles accumulate in fp16: the multiply-adds round as Ampere's groups do
     bool wide_f16_accumulator{};
+    /// lichii-arc LICHII_XMX_HMMA_T: 8x16 tiles run the transposed product (D^T = B^T A^T), so a
+    /// guest 16x8 HMMA fills a whole 8x16x16 tile: two multiply-adds instead of four
+    bool wide_transposed{};
 };
 
 class EmitContext final : public Sirit::Module {

@@ -142,6 +142,8 @@ struct Profile {
     u32 cooperative_tile_n{};
     /// The wide tiles accumulate in fp16 (no fp32 pass through shared memory)
     bool cooperative_tile_f16_accumulator{};
+    /// lichii-arc LICHII_XMX_HMMA_T: the fp16-accumulator 8x16 tiles compute D^T = B^T A^T
+    bool cooperative_tile_transposed{};
     /// The software HMMA reads its operands from shared memory instead of subgroup shuffles,
     /// where shuffles cost more (Apple GPUs through MoltenVK)
     bool software_hmma_through_shared_memory{};

@@ -461,10 +461,10 @@ bool RunTileTest(const Device& device) {
     return true;
 }
 
-bool RunWideTileTest(const Device& device, u32 m, u32 n, bool f16) {
+bool RunWideTileTest(const Device& device, u32 m, u32 n, bool f16, bool transposed) {
     const std::vector<u32> code = Shader::Backend::SPIRV::EmitCooperativeHmmaTileTest(
-        device.SupportedSpirvVersion(), m, n, f16);
-    const char* accumulator = f16 ? "fp16" : "fp32";
+        device.SupportedSpirvVersion(), m, n, f16, transposed);
+    const char* accumulator = transposed ? "fp16, transposed" : f16 ? "fp16" : "fp32";
     std::vector<Matrices> warps{MakeRoundingMatrices(0x9e3779b9)};
     for (u32 warp = 0; warp < RANDOM_TILE_WARPS; ++warp) {
         warps.push_back(MakeRandomMatrices(0x2545f491 + warp * 0x6c8e9cf5));
@@ -494,9 +494,10 @@ bool RunWideTileTest(const Device& device, u32 m, u32 n, bool f16) {
 
 } // Anonymous namespace
 
-bool TestCooperativeHmmaWideTiles(const Device& device, u32 m, u32 n, bool f16) {
+bool TestCooperativeHmmaWideTiles(const Device& device, u32 m, u32 n, bool f16,
+                                  bool transposed) {
     try {
-        return RunWideTileTest(device, m, n, f16);
+        return RunWideTileTest(device, m, n, f16, transposed);
     } catch (const std::exception& exception) {
         LOG_WARNING(Render_Vulkan,
                     "LICHII_XMX_HMMA: {}x{}x16 cooperative matrix self-test ({} accumulator) "

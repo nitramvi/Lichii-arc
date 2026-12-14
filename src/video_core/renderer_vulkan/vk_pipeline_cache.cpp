@@ -875,7 +875,9 @@ vk::ShaderModule EmitComputeModule(const Device& device, const Shader::Profile& 
         LOG_INFO(Render_Vulkan, "LICHII_XMX_HMMA: compute shader {:016x} runs HMMA on {}x{}x16 "
                                 "cooperative matrices ({} accumulator)",
                  shader_hash, profile.cooperative_tile_m, profile.cooperative_tile_n,
-                 profile.cooperative_tile_f16_accumulator ? "fp16" : "fp32");
+                 profile.cooperative_tile_transposed        ? "fp16, transposed"
+                 : profile.cooperative_tile_f16_accumulator ? "fp16"
+                                                            : "fp32");
     }
     return MakeComputeModule(device, code, shader_hash, kept_spirv, code_out);
 }
@@ -1269,6 +1271,15 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
             profile.cooperative_tile_m = m;
             profile.cooperative_tile_n = n;
             profile.cooperative_tile_f16_accumulator = f16;
+            // lichii-arc LICHII_XMX_HMMA_T=1: on 8x16 tiles (Xe2) the transposed product fills a
+            // whole tile per K=8 group (half the multiply-adds), checked bit for bit as well.
+            static const bool transposed_wanted = [] {
+                const char* value = std::getenv("LICHII_XMX_HMMA_T");
+                return value != nullptr && value[0] == '1';
+            }();
+            profile.cooperative_tile_transposed =
+                transposed_wanted && f16 && m == 8 && n == 16 &&
+                TestCooperativeHmmaWideTiles(device, m, n, true, true);
         }
     }
     // Ocarina's output network (145 HMMAs a thread): 47 ms a dispatch on an M4 Pro through
@@ -4452,7 +4463,8 @@ ComputePipelineCacheEntry PipelineCache::CreatePrecompiledComputePipeline(
                 }
                 continue;
             }
-            if (profile.support_cooperative_hmma_wide_tiles && !info.uses_cooperative_matrix) {
+            if (profile.support_cooperative_hmma_wide_tiles &&
+                (!info.uses_cooperative_matrix || profile.cooperative_tile_transposed)) {
                 // LICHII_XMX_HMMA: a record prepared without it may hold the software HMMA, and
                 // nothing in it says so. Compute pipelines are translated again.
                 if (!first_reason) {
