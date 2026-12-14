@@ -328,7 +328,8 @@ set "LICHII_MACRO_SPLIT=1"
 REM 42) (02/12) Volcado de los dispatches de compute mas caros de Kokiri (traza del 02/12): el de
 REM      2 ms por cuadro y los dos siguientes. Escribe lichii-compute-<hash>.spv/.txt/.env en
 REM      user\log la primera vez que el juego los usa (una sola vez, no cambia nada del juego).
-set "LICHII_DUMP_COMPUTE=1e1964184a291f00,6f9eacb79dad199c,e2ce39e630ce65f3"
+REM      (13/12) + e40f5efb5480e692: el escalado 3/4 del juego (810p a 1080p, ~5 ms por cuadro).
+set "LICHII_DUMP_COMPUTE=1e1964184a291f00,6f9eacb79dad199c,e2ce39e630ce65f3,e40f5efb5480e692"
 REM 43) (02/12) LICHII_FLOAT_ATOMIC_ADD: el dispatch de 2 ms de Kokiri suma la cubemap 64x64 con
 REM      sumas atomicas de float hechas con un bucle de reintentos; con esto van por hardware
 REM      (Arc, AMD y NVIDIA lo tienen). Todos los juegos que suman floats asi. Los shaders que lo
