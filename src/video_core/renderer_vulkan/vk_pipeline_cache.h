@@ -293,6 +293,7 @@ private:
 
     /// Logs the bounded waits' time every 10 s.
     void LogBoundedWaits();
+    void LogCappedWaits();
 
     /// With `keep_pointers`, the slots an evicted pipeline of this key bound stay storage buffer
     /// pointers whatever they hold now. `evicted`: a pipeline of this key was evicted.
@@ -456,6 +457,12 @@ private:
     /// (native_async_draws = Bounded). Only touched on the GPU thread; reset in TickFrame.
     s64 native_wait_budget_us{8000};
     s64 native_wait_used_us{}; ///< Budget spent since the last 10 s log line.
+    /// Per-frame cap on the wait of native draws the async heuristic keeps (0 = unbounded).
+    /// 50 ms on Intel's Windows driver; EDEN_NX2_NATIVE_HARD_WAIT_MS overrides it.
+    s64 native_hard_wait_cap_us{};
+    s64 native_hard_wait_budget_us{};
+    s64 native_hard_wait_used_us{}; ///< Capped waits since the last 10 s log line.
+    u64 native_hard_wait_skips{};   ///< Kept draws skipped since the last 10 s log line.
     std::deque<std::pair<u64, std::unique_ptr<GraphicsPipeline>>> evicted_pipelines; ///< (tick, pipeline)
     std::unordered_set<u64> used_and_evicted; ///< Key hashes of pipelines used this session, evicted since
     std::unordered_set<u64> evicted_hashes;   ///< Key hashes of evicted pipelines not created again

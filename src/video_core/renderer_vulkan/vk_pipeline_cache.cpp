@@ -961,6 +961,23 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
 
     LOG_INFO(Render_Vulkan, "DynamicState setting value: {}", u32(Settings::values.dyna_state.GetValue()));
 
+    // Intel's Windows driver can take 1-22 s to build a Switch 2 pipeline. Native draws the async
+    // heuristic keeps (full-screen passes) waited for them unbounded, freezing Ocarina of Time for
+    // up to 20 s; there they wait at most 50 ms per frame and are skipped afterwards.
+    {
+        s64 cap_ms = driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS ? 50 : 0;
+        if (const char* value = std::getenv("EDEN_NX2_NATIVE_HARD_WAIT_MS")) {
+            cap_ms = (std::max)(s64{0}, static_cast<s64>(std::strtoll(value, nullptr, 10)));
+        }
+        native_hard_wait_cap_us = cap_ms * 1000;
+        native_hard_wait_budget_us = native_hard_wait_cap_us;
+        if (cap_ms > 0) {
+            LOG_INFO(Render_Vulkan,
+                     "Native draws kept by the async heuristic wait at most {} ms per frame",
+                     cap_ms);
+        }
+    }
+
     dynamic_features = {};
     // Keys without the driver, so that a driver update keeps the recorded pipelines
     dynamic_features.driver_id = 0;
@@ -2842,6 +2859,7 @@ void PipelineCache::TickFrame(bool allow_evict) {
     ++frame_count;
     native_wait_budget_us =
         static_cast<s64>(Settings::values.native_pipeline_wait_ms.GetValue()) * 1000;
+    native_hard_wait_budget_us = native_hard_wait_cap_us;
     while (!evicted_pipelines.empty() && scheduler.IsFree(evicted_pipelines.front().first)) {
         evicted_pipelines.pop_front();
     }
@@ -2988,6 +3006,21 @@ void PipelineCache::LogBoundedWaits() {
     window = std::chrono::steady_clock::now();
 }
 
+void PipelineCache::LogCappedWaits() {
+    static auto window = std::chrono::steady_clock::now();
+    if (std::chrono::steady_clock::now() - window <= std::chrono::seconds{10}) {
+        return;
+    }
+    LOG_INFO(Render_Vulkan,
+             "Capped native wait: {:.1f} ms spent, {} kept draws skipped in the last 10 s (cap {} "
+             "ms per frame)",
+             static_cast<double>(native_hard_wait_used_us) / 1000.0, native_hard_wait_skips,
+             native_hard_wait_cap_us / 1000);
+    native_hard_wait_used_us = 0;
+    native_hard_wait_skips = 0;
+    window = std::chrono::steady_clock::now();
+}
+
 bool PipelineCache::SkipPendingMeshDraw() const {
     return use_asynchronous_shaders && Settings::values.skip_unbuilt_mesh_draws.GetValue() &&
            maxwell3d->GetNativeMacroEngine().native_turing && maxwell3d->regs.IsMeshEnabled();
@@ -3069,6 +3102,20 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexc
         switch (DecideNativePending(mode, can_discard, native_wait_budget_us)) {
         case NativeDrawAction::Wait:
             discard = false;
+            // Outside Wait mode a kept draw waits only up to the per-frame cap, when there is one.
+            if (mode != NativePendingMode::Wait && native_hard_wait_cap_us > 0) {
+                const bool built =
+                    native_hard_wait_budget_us > 0 &&
+                    WaitWithinBudget(native_hard_wait_budget_us, native_hard_wait_used_us,
+                                     [&](std::chrono::microseconds timeout) {
+                                         return pipeline->WaitBuilt(timeout);
+                                     });
+                if (!built) {
+                    discard = true;
+                    ++native_hard_wait_skips;
+                }
+                LogCappedWaits();
+            }
             break;
         case NativeDrawAction::Skip:
             discard = true;
