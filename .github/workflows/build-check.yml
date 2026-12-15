@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [nx2, 'capy/nce-*']
   push:
-    branches: [nx2]
+    branches: [nx2, 'claude/project-thread-7wgkqx']
   workflow_dispatch:
 
 permissions:
