@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <condition_variable>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -2298,7 +2299,7 @@ void PipelineCache::LoadPipelinesV2(u64 title_id,
     // build crashes the prebuild has not started yet (see PrebuildStartsWithBootBuilds).
     if (use_vulkan_pipeline_cache) {
         SerializeVulkanPipelineCache(vulkan_pipeline_cache_filename, vulkan_pipeline_cache,
-                                     CACHE_VERSION);
+                                     CACHE_VERSION, nullptr, true);
         size_t size = 0;
         vulkan_pipeline_cache.Read(&size, nullptr);
         last_cache_size.store(size, std::memory_order_relaxed);
@@ -4254,7 +4255,8 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
 
 bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& filename,
                                                  const vk::PipelineCache& pipeline_cache,
-                                                 u32 cache_version, bool* whole) {
+                                                 u32 cache_version, bool* whole,
+                                                 bool after_boot_builds) {
     // Read before the file is opened: a cache read that failed, or that gave less than a cache
     // header, leaves the file as it was instead of replacing it with a cache no driver can use.
     if (whole != nullptr) {
@@ -4264,11 +4266,67 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
         // No cache to read: writing the file's header alone would replace a good one.
         return false;
     }
+    // EDEN_NX2_BIG_PIPELINE_CACHE=1 skips writing a cache that barely grew. On Intel's Windows
+    // driver the cache of a prepared title is gigabytes (7-9 GB for Ocarina of Time), and
+    // rewriting it at every exit kept the emulator shutting down for 10-28 s.
+    static const bool skip_unchanged = [] {
+        const char* value = std::getenv("EDEN_NX2_BIG_PIPELINE_CACHE");
+        return value != nullptr && value[0] == '1';
+    }();
+    // EDEN_NX2_BIG_PIPELINE_CACHE_MIN_MIB (default 256): a cache that grew less than that isn't
+    // written; those pipelines come back from the shader cache. After the boot builds the
+    // threshold is 1 MiB, so pipelines the boot had to build again (their shaders changed) are
+    // written once there instead of being rebuilt at every boot.
+    static const size_t min_growth = [] {
+        const char* value = std::getenv("EDEN_NX2_BIG_PIPELINE_CACHE_MIN_MIB");
+        return size_t{value != nullptr ? std::strtoull(value, nullptr, 10) : 256} << 20;
+    }();
+    if (skip_unchanged) {
+        const size_t growth_needed =
+            after_boot_builds ? (std::min)(min_growth, size_t{1} << 20) : min_growth;
+        const size_t on_disk = vulkan_cache_bytes_on_disk.load();
+        std::error_code exists_error;
+        if (on_disk != 0 && std::filesystem::exists(filename, exists_error)) {
+            size_t current_size = 0;
+            pipeline_cache.Read(&current_size, nullptr);
+            if (current_size >= on_disk &&
+                current_size - on_disk < (std::max)(growth_needed, size_t{1})) {
+                LOG_INFO(Render_Vulkan,
+                         "Vulkan driver pipeline cache {} ({} MiB, {} KiB more), not written "
+                         "again",
+                         current_size == on_disk ? "unchanged" : "barely grew",
+                         current_size >> 20, (current_size - on_disk) >> 10);
+                if (whole != nullptr) {
+                    *whole = true;
+                }
+                return true;
+            }
+        }
+    }
     size_t cache_size = 0;
     std::vector<char> cache_data;
-    const VkResult result = TryReadVulkanPipelineCacheData(
-        [&](size_t* size, void* data) { return pipeline_cache.Read(size, data); }, cache_size,
-        cache_data);
+    VkResult result;
+    {
+        // One driver call copies the whole cache out (~9 s for a 7 GB cache on Intel's Windows
+        // driver): a shutdown waiting on it is told every half second that it still moves.
+        std::jthread heartbeat([](std::stop_token stop) {
+            std::mutex mutex;
+            std::condition_variable_any wake;
+            std::unique_lock lock{mutex};
+            while (!wake.wait_for(lock, stop, std::chrono::milliseconds{500},
+                                  [] { return false; })) {
+                if (stop.stop_requested()) {
+                    break;
+                }
+                Common::NoteShutdownProgress();
+            }
+        });
+        result = TryReadVulkanPipelineCacheData(
+            [&](size_t* size, void* data) { return pipeline_cache.Read(size, data); }, cache_size,
+            cache_data);
+        heartbeat.request_stop();
+        heartbeat.join();
+    }
     if (!UsableVulkanPipelineCacheData(result, cache_size)) {
         // A driver that keeps giving less than a header would say so at every timed flush: once a
         // process is enough. The message is dropped if it can't be made (as LOG_WARNING_NOTHROW in
@@ -4334,6 +4392,7 @@ bool PipelineCache::SerializeVulkanPipelineCache(const std::filesystem::path& fi
         return false;
     }
 
+    vulkan_cache_bytes_on_disk.store(cache_size);
     LOG_INFO(Render_Vulkan, "Vulkan driver pipelines cached at: {}",
              Common::FS::PathToUTF8String(filename));
     if (whole != nullptr) {
@@ -4399,6 +4458,7 @@ vk::PipelineCache PipelineCache::LoadVulkanPipelineCache(const std::filesystem::
 
         LOG_INFO(Render_Vulkan,
                  "Loaded Vulkan driver pipeline cache: {}", Common::FS::PathToUTF8String(filename));
+        vulkan_cache_bytes_on_disk.store(cache_size);
 
         try {
             auto restored = create_pipeline_cache(cache_size, cache_data.data());

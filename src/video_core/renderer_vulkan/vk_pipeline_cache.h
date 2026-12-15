@@ -385,7 +385,7 @@ private:
     /// read (VK_INCOMPLETE) and the smaller cache the driver returned was written instead.
     bool SerializeVulkanPipelineCache(const std::filesystem::path& filename,
                                       const vk::PipelineCache& pipeline_cache, u32 cache_version,
-                                      bool* whole = nullptr);
+                                      bool* whole = nullptr, bool after_boot_builds = false);
 
     /// Sets vulkan_pipeline_cache_restored when the file's contents were read back.
     vk::PipelineCache LoadVulkanPipelineCache(const std::filesystem::path& filename,
@@ -429,6 +429,9 @@ private:
     bool use_vulkan_pipeline_cache{};
     /// Whether this boot's Vulkan pipeline cache started from the saved file, not empty
     bool vulkan_pipeline_cache_restored{};
+    /// Size of the driver cache last read from or written to disk
+    /// (EDEN_NX2_BIG_PIPELINE_CACHE=1 skips writing a cache that barely grew).
+    std::atomic<size_t> vulkan_cache_bytes_on_disk{};
     std::unique_ptr<Common::ThreadWorker> fragment_library_workers;
     /// The pipelines' builds, the prebuild and the precache. Declared before the pipelines, whose
     /// builds it runs.
