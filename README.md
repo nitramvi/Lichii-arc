@@ -4,32 +4,62 @@
 -->
 
 <p align="center">
-  <img src="dist/branding/lichii_icon_with_logo.png" alt="Lichii" width="420">
+  <img src="docs/arc/banner.svg" alt="Lichii-arc: Lichii, tuned for Intel Arc handhelds" width="100%">
 </p>
 
-# Lichii-arc: Lichii for Intel Arc
+<p align="center">
+  <a href="https://github.com/nitramvi/Lichii-arc/releases/tag/prueba-claw"><img alt="Latest build" src="https://img.shields.io/badge/build-prueba--claw-00c7fd"></a>
+  <img alt="GPU: Intel Arc" src="https://img.shields.io/badge/GPU-Intel%20Arc-0068b5">
+  <img alt="Tested on MSI Claw 8 AI+" src="https://img.shields.io/badge/tested%20on-MSI%20Claw%208%20AI%2B-1c2a44">
+  <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-3b82f6">
+  <a href="LICENSE.txt"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
+</p>
 
-**Lichii-arc** is a fork of the [Lichii](https://github.com/zortos293/eglantine) Nintendo Switch / Switch 2 emulator, tuned to run well on **Intel Arc GPUs on Windows**. It was built and tested on an **MSI Claw 8 AI+ (Core Ultra 7 258V, Arc 140V / Xe2, 32 GB)** handheld, playing on battery, with *The Legend of Zelda: Ocarina of Time* (Switch 2) as the main test game, plus *Breath of the Wild* and *Tears of the Kingdom* (Switch 1).
+<p align="center">
+  <a href="#install-and-play-windows"><b>Install</b></a> ·
+  <a href="#results-on-the-msi-claw-8-ai-arc-140v"><b>Results</b></a> ·
+  <a href="#what-lichii-arc-changes"><b>What changed</b></a> ·
+  <a href="#presets"><b>Presets</b></a> ·
+  <a href="#credits"><b>Credits</b></a> ·
+  <a href="#resumen-en-español"><b>Español</b></a>
+</p>
 
-Created and maintained by **Pedro Martin ([nitramvi](https://github.com/nitramvi))**, developed together with Claude (Anthropic) as a coding assistant. Everything here builds on the work of the Lichii, Eden, yuzu and Sudachi developers and on fixes from several community forks (see [Credits](#credits)).
+**Lichii-arc** is a fork of the [Lichii](https://github.com/zortos293/eglantine) Switch / Switch 2 emulator for people who play on **Intel Arc GPUs on Windows**, above all on handhelds running on battery. Made by **[nitramvi](https://github.com/nitramvi)** (Pedro Martin) on an MSI Claw 8 AI+, with Claude (Anthropic) as coding partner, on top of everything the Lichii, Eden, yuzu and Sudachi developers built.
 
 > [!IMPORTANT]
-> This is an independent fork. It is **not** an official Lichii, Eden or yuzu release and is not affiliated with Nintendo. Games, keys and firmware are **not** included: only use games and system files you dumped yourself.
+> This is an independent fork, **not** an official Lichii, Eden or yuzu release, and not affiliated with Nintendo or Intel. Games, keys and firmware are **not** included: only use games and system files you dumped yourself.
 
 > [!NOTE]
-> **Status (December 2026): paused.** Active work stopped on 15/12/2026 at **build-169**. The last build measured on hardware is **build-167/168**. Issues and pull requests are welcome, but answers may be slow.
+> **Taking a break (December 2026).** Work paused on 15/12/2026 at build-169; the last build measured on hardware is build-167/168. Issues and pull requests are still welcome, answers may just be slow.
 
----
+## Why this exists
+
+I play on an **MSI Claw 8 AI+**: a Windows handheld with an Intel Core Ultra 7 258V and an **Arc 140V** GPU, usually on the couch and on battery. Lichii could already run *Ocarina of Time* (Switch 2) on it, but it wasn't really playable: every new area froze the game while the Intel driver compiled shaders (once for **20 seconds** in a single frame), the Kokiri river came out black, every start took a minute and a half, and closing the game hung.
+
+The emulator's developers mostly test on NVIDIA, which is fair, so I started measuring on the Claw itself and fixing what the traces showed, one build at a time. Three rules, in this order:
+
+1. **It has to look like the console, or better.** Options that lower quality are only for saving battery.
+2. **No shader stutter**, not even the first time you walk into a new area. "Play it twice" is not a fix.
+3. **Then speed.**
+
+If you have an Intel GPU and Lichii feels rough, this is for you.
 
 ## Who this is for
 
-- Intel Arc integrated or discrete GPUs on **Windows** (Lunar Lake Arc 140V/130V, Meteor Lake Arc, Arc A/B-series). Tuned and measured on the Arc 140V; other Arc GPUs should benefit, but were not tested.
-- Handhelds that run on battery (MSI Claw, etc.): the default preset aims at the best image the handheld can hold at a steady frame rate.
-- Anyone hitting the classic Intel problems in Lichii: long freezes while shaders compile, drivers that take seconds per Switch 2 pipeline, black/red water, and slow loading every launch.
-
-The goal, in order: **the image must look like the console or better**, then **no shader stutters, even the first time you enter a zone**, then speed.
+- Intel Arc integrated or discrete GPUs on **Windows** (Lunar Lake Arc 140V/130V, Meteor Lake Arc, Arc A/B-series). Tuned and measured on the Arc 140V; other Arc GPUs should benefit too, but haven't been tested. Reports are very welcome.
+- Handhelds that run on battery (MSI Claw and friends): the default preset aims at the best picture the handheld can hold at a steady frame rate.
+- Anyone hitting the classic Intel problems in Lichii: long freezes while shaders compile, drivers that take seconds per Switch 2 pipeline, black or red water, and slow loading on every launch.
 
 ## Results on the MSI Claw 8 AI+ (Arc 140V)
+
+<p align="center">
+  <img src="docs/arc/results.svg" alt="Before and after on the MSI Claw 8 AI+: Kokiri Forest 22–24 fps to 27.5 fps; loading 90 s to 12 s; longest shader freeze 20.6 s to a wait capped at 50 ms; the game's upscale pass 5.01 ms to 3.71 ms; closing ~20 s hang to ~10 s clean; GPU submits per frame 60 to 44" width="100%">
+</p>
+
+The game caps itself at 30 fps. With a warm cache, Kokiri Forest has held a locked 30 fps for minutes at a time (GPU 25–28 ms), dipping to 24–28 fps in heavier spots. *Breath of the Wild* (Switch 1) also plays very smoothly from an empty cache: two short hitches (0.63 s and 0.23 s) in a whole session, against light stutter on Eden v0.2.1 and some on Eden Nightly.
+
+<details>
+<summary><b>The full table, with how each number was taken</b></summary>
 
 All numbers are from real play sessions on the Claw, Ocarina of Time in Kokiri Forest, on battery, Windows power mode "best performance", Intel driver 32.0.101.x, unless noted.
 
@@ -44,11 +74,16 @@ All numbers are from real play sessions on the Claw, Ocarina of Time in Kokiri F
 | Kokiri stream water | black / red (texture arrays in descriptor set 1 clashed with pipeline libraries) | **fixed in code** |
 | *Breath of the Wild* (Switch 1), empty cache | Eden v0.2.1: light stutter; Eden Nightly: some stutter | very smooth, 2 short hitches (0.63 s and 0.23 s) |
 
-The game caps itself at 30 fps; with a warm cache Kokiri has held a locked 30 fps for minutes at a time (GPU 25–28 ms), dropping to 24–28 fps in heavier spots.
+</details>
 
 ## What Lichii-arc changes
 
-Most changes sit behind `LICHII_*` / `EDEN_NX2_*` environment variables so they can be switched off one by one. `PRUEBA-vars.bat` turns on the ones that helped on the Claw.
+In short: shaders stop freezing the game, the GPU does less wasted work per frame, the picture stays as good as the console, and Windows stops getting in the way. Most changes sit behind `LICHII_*` / `EDEN_NX2_*` environment variables, so any of them can be switched off on its own.
+
+<details>
+<summary><b>Every change, grouped</b></summary>
+
+`PRUEBA-vars.bat` turns on the ones that helped on the Claw.
 
 **Shader compilation and stutter (Intel drivers are slow at Switch 2 pipelines)**
 - Capped wait for held native draws on Intel Windows (`LICHII_NATIVE_HARD_WAIT_MS`, 50 ms), like yuzu's async shaders, instead of waiting without limit.
@@ -69,6 +104,8 @@ Most changes sit behind `LICHII_*` / `EDEN_NX2_*` environment variables so they 
 - Releases the pipeline cache on close with a heartbeat, so closing does not hang.
 
 The full log of every change, with what was measured and why, is in the release notes of [`prueba-claw`](https://github.com/nitramvi/Lichii-arc/releases/tag/prueba-claw) and in [`tools/lichii-arc/prueba/NOTAS.md`](tools/lichii-arc/prueba/NOTAS.md) (Spanish).
+
+</details>
 
 ## Install and play (Windows)
 
@@ -117,6 +154,9 @@ Every push to the `prueba` branch that touches the source builds the Windows PGO
   - [NX2navi](https://github.com/tangerineturtle1/NX2navi): skipping identical texture uploads.
   - Open upstream PRs ported before they merged, such as #2652 (upload reorder, NoobOFN) and #1955 (image pool).
 - yuzu Early Access 4176 for showing how async shaders avoid stutter on Intel.
+- The banner and charts in [`docs/arc/`](docs/arc) are drawn for this fork (plain SVG, no game art). Lichii's own logo and artwork in `dist/branding` are by YOB (yobslab).
+
+**Sister project:** [HeyListen for Intel Arc](https://github.com/nitramvi/HeyListen), the same idea applied to the native *Ocarina of Time* recomp.
 
 ## License
 
@@ -126,4 +166,8 @@ GPL-3.0-or-later, like Lichii. See [LICENSE.txt](LICENSE.txt) and [LICENSES/](LI
 
 ## Resumen en español
 
-Lichii-arc es el fork de Lichii afinado para **GPUs Intel Arc en Windows**, hecho y probado por **Pedro Martin (nitramvi)** en una **MSI Claw 8 AI+ (Arc 140V)** a batería. En Ocarina of Time (Switch 2) pasa de congelones de hasta 20 s al compilar shaders a jugar sin tirones, de 22–24 fps a **27,5 fps** en Kokiri, de 90 s a **12 s** de carga, y arregla el agua negra. Para usarlo: instalá Lichii oficial, poné `lichii-prueba.exe`, `PRUEBA.bat` y `PRUEBA-vars.bat` del release `prueba-claw` y `OoT-Lichii-Arc.bat` en la misma carpeta, y abrí `PRUEBA.bat` (se actualiza solo). El proyecto está en pausa desde el 15/12/2026.
+Lichii-arc nació porque en la **MSI Claw 8 AI+ (Arc 140V)** Lichii andaba, pero no se podía jugar tranquilo: congelones de hasta 20 s cada vez que se compilaban shaders, el agua de Kokiri negra, 90 s de carga en cada arranque y un cierre que se colgaba. Lo hizo **nitramvi (Pedro Martin)**, midiendo todo en la Claw a batería, con Claude como ayudante de código y sobre el trabajo de Lichii, Eden, yuzu y Sudachi.
+
+Con Lichii-arc, *Ocarina of Time* (Switch 2) pasa de 22–24 a **27,5 fps** en Kokiri, la carga baja de 90 s a **12 s**, el agua se ve bien y los shaders nuevos ya no congelan el juego. La regla: primero que se vea como en la consola o mejor, después cero tirones, y recién después velocidad.
+
+Para usarlo: instalá Lichii oficial, poné `lichii-prueba.exe`, `PRUEBA.bat` y `PRUEBA-vars.bat` del release `prueba-claw` y `OoT-Lichii-Arc.bat` en la misma carpeta, y abrí `PRUEBA.bat` (se actualiza solo). El proyecto está en pausa desde el 15/12/2026; los issues siguen abiertos.

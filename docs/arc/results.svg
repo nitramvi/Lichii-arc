@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="590" viewBox="0 0 1280 590" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1220"/><stop offset="1" stop-color="#13233f"/></linearGradient></defs><rect width="1280" height="590" rx="18" fill="url(#bg)"/>
+<text x="40" y="54" fill="#e8eef7" font-size="28" font-weight="700">Ocarina of Time on the MSI Claw 8 AI+</text>
+<g font-size="15" fill="#9fb0c7"><rect x="950" y="38" width="14" height="14" rx="3" fill="#6b7a90"/><text x="970" y="50">before</text><rect x="1050" y="38" width="14" height="14" rx="3" fill="#00c7fd"/><text x="1070" y="50">with the Arc fork</text></g>
+<text x="40" y="114" fill="#e8eef7" font-size="19" font-weight="600">Kokiri Forest frame rate</text>
+<rect x="40" y="130" width="335" height="30" rx="6" fill="#6b7a90"/>
+<text x="385" y="151" fill="#9fb0c7" font-size="18" font-weight="400">22–24 fps</text>
+<rect x="40" y="172" width="400" height="30" rx="6" fill="#00c7fd"/>
+<text x="450" y="193" fill="#e8eef7" font-size="18" font-weight="700">27.5 fps</text>
+<text x="580" y="114" fill="#9fb0c7" font-size="13" text-anchor="end">higher is better</text>
+<text x="640" y="114" fill="#e8eef7" font-size="19" font-weight="600">Loading after the first run</text>
+<rect x="640" y="130" width="400" height="30" rx="6" fill="#6b7a90"/>
+<text x="1050" y="151" fill="#9fb0c7" font-size="18" font-weight="400">~90 s</text>
+<rect x="640" y="172" width="53" height="30" rx="6" fill="#00c7fd"/>
+<text x="703" y="193" fill="#e8eef7" font-size="18" font-weight="700">12 s</text>
+<text x="1180" y="114" fill="#9fb0c7" font-size="13" text-anchor="end">lower is better</text>
+<text x="40" y="264" fill="#e8eef7" font-size="19" font-weight="600">Longest shader freeze (Deku Tree scene)</text>
+<rect x="40" y="280" width="400" height="30" rx="6" fill="#6b7a90"/>
+<text x="450" y="301" fill="#9fb0c7" font-size="18" font-weight="400">20.6 s</text>
+<rect x="40" y="322" width="6" height="30" rx="6" fill="#00c7fd"/>
+<text x="56" y="343" fill="#e8eef7" font-size="18" font-weight="700">wait capped at 50 ms</text>
+<text x="580" y="264" fill="#9fb0c7" font-size="13" text-anchor="end">lower is better</text>
+<text x="640" y="264" fill="#e8eef7" font-size="19" font-weight="600">Game's 1080p upscale pass (GPU)</text>
+<rect x="640" y="280" width="400" height="30" rx="6" fill="#6b7a90"/>
+<text x="1050" y="301" fill="#9fb0c7" font-size="18" font-weight="400">5.01 ms</text>
+<rect x="640" y="322" width="296" height="30" rx="6" fill="#00c7fd"/>
+<text x="946" y="343" fill="#e8eef7" font-size="18" font-weight="700">3.71 ms (XMX)</text>
+<text x="1180" y="264" fill="#9fb0c7" font-size="13" text-anchor="end">lower is better</text>
+<text x="40" y="414" fill="#e8eef7" font-size="19" font-weight="600">Closing the game</text>
+<rect x="40" y="430" width="400" height="30" rx="6" fill="#6b7a90"/>
+<text x="450" y="451" fill="#9fb0c7" font-size="18" font-weight="400">hangs ~20 s</text>
+<rect x="40" y="472" width="200" height="30" rx="6" fill="#00c7fd"/>
+<text x="250" y="493" fill="#e8eef7" font-size="18" font-weight="700">~10 s, clean</text>
+<text x="580" y="414" fill="#9fb0c7" font-size="13" text-anchor="end">lower is better</text>
+<text x="640" y="414" fill="#e8eef7" font-size="19" font-weight="600">GPU submits per frame</text>
+<rect x="640" y="430" width="400" height="30" rx="6" fill="#6b7a90"/>
+<text x="1050" y="451" fill="#9fb0c7" font-size="18" font-weight="400">60</text>
+<rect x="640" y="472" width="293" height="30" rx="6" fill="#00c7fd"/>
+<text x="943" y="493" fill="#e8eef7" font-size="18" font-weight="700">44</text>
+<text x="1180" y="414" fill="#9fb0c7" font-size="13" text-anchor="end">lower is better</text>
+<text x="40" y="568" fill="#9fb0c7" font-size="14">Measured on the Claw in real play sessions, on battery, Windows best performance, Dec 2026. Before = Lichii builds 162–177.</text>
+</svg>
