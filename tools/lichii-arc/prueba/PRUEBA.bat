@@ -11,7 +11,8 @@ REM
 REM  Este bat NO modifica OoT-Lichii-Arc.bat: copia sus lineas "set" (la misma
 REM  configuracion), suma las variables de prueba (PRUEBA-vars.bat, que se
 REM  actualiza sola con cada version) y lanza lichii-prueba.exe
-REM  en lugar de lichii-menu3.exe. Va en la misma carpeta que esos archivos.
+REM  en lugar de lichii-menu3.exe, sin abrir un juego (se elige en la lista).
+REM  Va en la misma carpeta que esos archivos.
 REM ==========================================================================
 cd /d "%~dp0"
 set "PRUEBA_EXE=lichii-prueba.exe"
@@ -50,21 +51,14 @@ REM --- 2) Variables de esta prueba: estan en PRUEBA-vars.bat, que se baja junto
 REM    PRUEBA_MODO=limpio (PRUEBA-limpio.bat): sin las variables de prueba, solo la configuracion del bat principal.
 if /i not "%PRUEBA_MODO%"=="limpio" if exist "%~dp0PRUEBA-vars.bat" call "%~dp0PRUEBA-vars.bat"
 
-REM --- 3) Lanzar con los mismos argumentos que el bat principal ---
-set "PRUEBA_LANZAR="
-if exist "%PRUEBA_BASE%" (
-  for /f "usebackq tokens=* delims=" %%L in (`findstr /i /c:"lichii-menu3.exe" "%PRUEBA_BASE%" ^| findstr /v /i /r /c:"^[ 	]*rem" /c:"^[ 	]*::" /c:"^[ 	]*echo" /c:"^[ 	]*set[ 	]" /c:"^[ 	]*if[ 	]"`) do (
-    if not defined PRUEBA_LANZAR set "PRUEBA_LANZAR=%%L"
-  )
-)
-if not defined PRUEBA_LANZAR (
-  echo No encontre la linea que lanza lichii-menu3.exe: abro %PRUEBA_EXE% solo, elegi OoT en la lista.
+REM --- 3) Lanzar Lichii sin abrir ningun juego (17/12): se elige el juego en la lista ---
+REM    Para abrir uno directo, ponele la ruta en PRUEBA_JUEGO, ej.: set "PRUEBA_JUEGO=C:\Juegos\oot.nup"
+echo Abriendo %PRUEBA_EXE% con la configuracion de prueba (elegi el juego en la lista)
+if defined PRUEBA_JUEGO (
+  start "" "%~dp0%PRUEBA_EXE%" "%PRUEBA_JUEGO%"
+) else (
   start "" "%~dp0%PRUEBA_EXE%"
-  goto :fin
 )
-call set "PRUEBA_LANZAR=%%PRUEBA_LANZAR:lichii-menu3.exe=%PRUEBA_EXE%%%"
-echo Lanzando: %PRUEBA_LANZAR%
-call %PRUEBA_LANZAR%
 goto :fin
 
 :aplicar
