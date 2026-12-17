@@ -13,7 +13,7 @@ namespace {
 // Every field of Info is listed in VisitInfo below. An info that grows a field has to be listed
 // there too: this size check fails the build until it is (update the size with it).
 #if defined(_MSC_VER) && defined(_WIN64)
-static_assert(sizeof(Info) == 7024,
+static_assert(sizeof(Info) == 7088,
               "Shader::Info changed: list the new fields in VisitInfo, then update this size");
 // The descriptors are held in vectors, so a field they grow does not change sizeof(Info).
 static_assert(sizeof(ConstantBufferDescriptor) == 8 && sizeof(StorageBufferDescriptor) == 80 &&
@@ -304,6 +304,7 @@ void VisitInfo(Io& io, I& info) {
     io(info.interpolation);
     io(info.loads);
     io(info.stores);
+    io(info.indexed_stores);
     io(info.passthrough);
     io(info.legacy_stores_mapping);
     io(info.loads_indexed_attributes);
