@@ -63,6 +63,11 @@ bool WarmTessellationEnabled();
 /// what the skipped programs and member errors were. Off: the files are the same as without it.
 bool WarmComputeSkippedEnabled();
 
+/// lichii-arc LICHII_WARM_FULL_SCAN=1: the precache also takes the graphics and compute programs
+/// the full game file scan (FileSys::Nx2ShaderExtract, every RomFS file: actor packs, models,
+/// layouts, NDSR packs) finds, not only those of the shader archives and effects.
+bool WarmFullScanEnabled();
+
 /// The builder version recorded in a precache's count file: WarmBuilderVersion, or a distinct one
 /// with LICHII_WARM_TESS=1 or LICHII_WARM_COMPUTE_SKIPPED=1, so turning one on or off builds the
 /// files again once.

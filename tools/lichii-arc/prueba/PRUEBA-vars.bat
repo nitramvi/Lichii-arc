@@ -10,6 +10,12 @@ REM      ASYNC_TRANSLATE, COLD_SKIP y NEW_PIPELINE_BUDGET, y native_async_draws=
 REM      principal (PRUEBA.bat solo copia sus "set", no sus cambios de qt-config.ini).
 powershell -NoProfile -Command "$f='user\config\qt-config.ini'; $c=Get-Content $f; if (-not ($c -match '^native_async_draws=')) { $c += 'native_async_draws\default=false'; $c += 'native_async_draws=0' }; $c -replace '^native_async_draws\\default=.*','native_async_draws\default=false' -replace '^native_async_draws=.*','native_async_draws=0' | Set-Content $f"
 set "LICHII_COMPUTE_SKIP=0"
+REM (17/12) PRECOMPILADO COMPLETO: ademas de los archivos de shaders, se leen TODOS los archivos del
+REM      juego (paquetes de actores, modelos, NDSR) para sacar los shaders que faltaban (pelo de los
+REM      kokiri, cofres, rocas, follaje). La primera vez rearma el precompilado (largo, una sola vez).
+REM      LICHII_WARM_FIND: el log dice si encontro los shaders de pixeles que hicieron esperar el 17/12.
+set "LICHII_WARM_FULL_SCAN=1"
+set "LICHII_WARM_FIND=e4a779f74ace2271,a95ed480059fc569,abd911d4a467f33c,52ac2b1807218d6c,7aa0c54394d3b7c1,744b67de4436acc6,82bb8d7e5e28a4fd,d75d6945fda246f6,a1b05ebe883af279,20e063201651aa66,6852c8a9b1a14240,871ddd944a3d15e7,8339fd7b02c3729e,a0103459d8f16b82,ac45be05a7d13047,504a4ec76f224bbd,971faabe40d996b7,1418a05ea5c50187"
 set "LICHII_DRAW_HISTORY_GUARD=1"
 set "LICHII_TC_THRASH_GUARD=1"
 set "LICHII_STAGING_PREWARM=1"

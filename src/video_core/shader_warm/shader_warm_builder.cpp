@@ -29,6 +29,7 @@
 #include "common/thread.h"
 #include "core/core.h"
 #include "core/file_sys/nup_container.h"
+#include "core/file_sys/nx2_shader_extract.h"
 #include "core/file_sys/romfs.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "core/file_sys/vfs/vfs_real.h"
@@ -870,6 +871,7 @@ Result BuildWarmFilesWith(Core::System& system, const fs::path& game_path, u64 t
                              : std::max<size_t>(std::thread::hardware_concurrency(), 1);
     auto converter = std::make_unique<Converter>(threads, stop);
 
+    bool full_scan_records = false; // LICHII_WARM_FULL_SCAN: graphics programs outside archives
     // Consumes finished conversions in submission order (first program wins on equal keys).
     std::vector<std::pair<bool, size_t>> job_kinds; // graphics?, graphics program index
     size_t consumed = 0;
@@ -900,6 +902,28 @@ Result BuildWarmFilesWith(Core::System& system, const fs::path& game_path, u64 t
         GraphicsProgram& program = graphics[index];
         program.built = true;
         program.hash = r.hash;
+        // lichii-arc LICHII_WARM_FIND=<hash>,<hash>: says whether these stage hashes (s1:/s5: of
+        // a log line) are among the programs found, and where (archives or the full scan).
+        static const std::unordered_set<u64> wanted = [] {
+            std::unordered_set<u64> result;
+            if (const char* value = std::getenv("LICHII_WARM_FIND")) {
+                std::string text{value};
+                size_t start = 0;
+                while (start < text.size()) {
+                    const size_t end = std::min(text.find(',', start), text.size());
+                    try {
+                        result.insert(std::stoull(text.substr(start, end - start), nullptr, 16));
+                    } catch (const std::exception&) {
+                    }
+                    start = end + 1;
+                }
+            }
+            return result;
+        }();
+        if (!wanted.empty() && wanted.contains(r.hash)) {
+            LOG_INFO(Render_Vulkan, "LICHII_WARM_FIND: {:016x} found ({})", r.hash,
+                     full_scan_records ? "full game file scan" : "shader archives");
+        }
         program.environment = Hash128(r.bytes);
         if (program.stage == 2) {
             tess_envs.try_emplace(index, std::move(r.bytes));
@@ -948,7 +972,8 @@ Result BuildWarmFilesWith(Core::System& system, const fs::path& game_path, u64 t
     size_t record_archive = 0;
     const auto on_record = [&](const ShaderRecord& record) {
         // Asset packs carry compute programs only here: graphics programs are tied to an archive.
-        if (record_archive >= archives.size() && record.stage != ProgramStage::Compute) {
+        if (record_archive >= archives.size() && !full_scan_records &&
+            record.stage != ProgramStage::Compute) {
             return;
         }
         const size_t archive_index = record_archive;
@@ -1057,6 +1082,87 @@ Result BuildWarmFilesWith(Core::System& system, const fs::path& game_path, u64 t
         drain(false);
     }
     report(StageExtracting, archives.size(), archives.size());
+    if (WarmFullScanEnabled()) {
+        drain(true); // the archives' programs first, so LICHII_WARM_FIND tells them apart
+    }
+
+    // lichii-arc LICHII_WARM_FULL_SCAN=1: the programs the archives above don't hold (Ocarina's
+    // NPC hair, foliage, chests and lifted rocks drew with pixel programs none of them has, and
+    // each one held its first draw 0.2-0.9 s while Intel's driver built it). The full scan reads
+    // every RomFS file; programs already taken keep their first entry (same code hash).
+    if (WarmFullScanEnabled() && !game.romfs.empty() && !stop.stop_requested()) {
+        const auto scan_begin = std::chrono::steady_clock::now();
+        const size_t graphics_before = graphics.size();
+        const size_t compute_before = compute_identities.size();
+        size_t taken = 0;
+        try {
+            const auto found = FileSys::Nx2ShaderExtract::Extract(
+                game.romfs, static_cast<unsigned>(threads), nullptr, stop, game.nup == nullptr);
+            const auto constant_table = [](std::span<const u8> control,
+                                           std::span<const u8> code) -> std::span<const u8> {
+                if (control.size() < 68) {
+                    return {};
+                }
+                u32 size{}, offset{};
+                std::memcpy(&size, control.data() + 60, sizeof(size));
+                std::memcpy(&offset, control.data() + 64, sizeof(offset));
+                if (size == 0 || size % 4 || offset % 4 || u64{offset} + size > code.size()) {
+                    return {};
+                }
+                return code.subspan(offset, size);
+            };
+            full_scan_records = true;
+            record_archive = archives.empty() ? 0 : archives.size() - 1;
+            for (const auto& program : found.programs) {
+                if (stop.stop_requested()) {
+                    break;
+                }
+                ProgramStage stage{};
+                switch (program.stage) {
+                case FileSys::Nx2ShaderExtract::Stage::Vertex:
+                    stage = ProgramStage::Vertex;
+                    break;
+                case FileSys::Nx2ShaderExtract::Stage::Fragment:
+                    stage = ProgramStage::Fragment;
+                    break;
+                case FileSys::Nx2ShaderExtract::Stage::Compute:
+                    stage = ProgramStage::Compute;
+                    break;
+                default:
+                    continue;
+                }
+                const std::span<const u8> code{program.code};
+                if (stage != ProgramStage::Compute &&
+                    (code.size() <= 128 || (code.size() - 128) % 16 != 0)) {
+                    continue;
+                }
+                ShaderRecord record{stage, code, std::span<const u8>{program.control},
+                                    constant_table(program.control, code)};
+                on_record(record);
+                ++taken;
+                drain(false);
+            }
+            drain(true);
+            full_scan_records = false;
+            record_archive = archives.size();
+            LOG_INFO(Render_Vulkan,
+                     "Shader precache: full game file scan (LICHII_WARM_FULL_SCAN) found {} "
+                     "programs in {} files ({} read errors), {} new graphics and {} new compute "
+                     "programs, {} ms",
+                     found.programs.size(), found.stats.files, found.errors.size(),
+                     graphics.size() - graphics_before,
+                     compute_identities.size() - compute_before,
+                     std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now() - scan_begin)
+                         .count());
+        } catch (const std::exception& e) {
+            full_scan_records = false;
+            record_archive = archives.size();
+            LOG_WARNING(Render_Vulkan, "Shader precache: full game file scan failed: {}",
+                        e.what());
+        }
+        (void)taken;
+    }
 
     record_archive = archives.size();
     // Asset packs, read a window at a time: Kirby Air Riders' is 16.6 GB.

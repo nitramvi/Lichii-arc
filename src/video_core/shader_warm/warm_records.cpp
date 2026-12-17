@@ -253,9 +253,17 @@ bool WarmComputeSkippedEnabled() {
     return enabled;
 }
 
+bool WarmFullScanEnabled() {
+    static const bool enabled = [] {
+        const char* const value = std::getenv("LICHII_WARM_FULL_SCAN");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
+
 u32 CurrentWarmBuilderVersion() {
     return WarmBuilderVersion + (WarmTessellationEnabled() ? 1000U : 0U) +
-           (WarmComputeSkippedEnabled() ? 2000U : 0U);
+           (WarmComputeSkippedEnabled() ? 2000U : 0U) + (WarmFullScanEnabled() ? 4000U : 0U);
 }
 
 u64 StageHash(std::span<const u8> code) {
