@@ -4,7 +4,12 @@ REM  Variables de la prueba de Lichii-arc (1 = prendida, 0 = apagada).
 REM  Lo llama PRUEBA.bat despues de copiar la configuracion del bat principal.
 REM  Se baja solo del release prueba-claw junto con cada exe nuevo.
 REM ==========================================================================
-set "LICHII_COMPUTE_SKIP=1"
+REM (17/12) NUNCA SALTEAR DIBUJOS: el destello blanco al levantar una planta o piedra eran dibujos
+REM      salteados mientras se armaba un shader nuevo (hasta 1.514 en 10 s). Apagadas COMPUTE_SKIP,
+REM      ASYNC_TRANSLATE, COLD_SKIP y NEW_PIPELINE_BUDGET, y native_async_draws=0 como en el bat
+REM      principal (PRUEBA.bat solo copia sus "set", no sus cambios de qt-config.ini).
+powershell -NoProfile -Command "$f='user\config\qt-config.ini'; $c=Get-Content $f; if (-not ($c -match '^native_async_draws=')) { $c += 'native_async_draws\default=false'; $c += 'native_async_draws=0' }; $c -replace '^native_async_draws\\default=.*','native_async_draws\default=false' -replace '^native_async_draws=.*','native_async_draws=0' | Set-Content $f"
+set "LICHII_COMPUTE_SKIP=0"
 set "LICHII_DRAW_HISTORY_GUARD=1"
 set "LICHII_TC_THRASH_GUARD=1"
 set "LICHII_STAGING_PREWARM=1"
@@ -186,11 +191,11 @@ REM      26/11. Vuelven a prenderse; ASTC_DEFER_US sube a 8000 (con 4000 esperab
 REM      (28/11 15:25, OoT en Maximo rendimiento) Apagadas: ASTC_DEFER_US (estima por tamano, pero cada
 REM      conversion cuesta ~1,5 ms fija: dejo pasar 64 texturas chicas en un cuadro = tiron de 0,5 s en el
 REM      seg. 84), TEX_SAME (0 de 399) y ASTC_RAM_CACHE (0 de 33). Queda el reparto LICHII_ASTC_DEFER=2.
-set "LICHII_ASYNC_TRANSLATE=1"
+set "LICHII_ASYNC_TRANSLATE=0"
 set "LICHII_HELD_BUILD_INLINE=1"
 set "LICHII_WAIT_PRIORITIZE=1"
-set "LICHII_COLD_SKIP=1"
-set "LICHII_NEW_PIPELINE_BUDGET=1"
+set "LICHII_COLD_SKIP=0"
+set "LICHII_NEW_PIPELINE_BUDGET=0"
 set "LICHII_DESTROY_SHARE=1"
 set "LICHII_SCENE_TRIM=1"
 set "LICHII_DEAD_TARGETS=1"
