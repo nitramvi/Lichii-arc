@@ -20,6 +20,9 @@ set "LICHII_DRAW_HISTORY_GUARD=1"
 set "LICHII_TC_THRASH_GUARD=1"
 set "LICHII_STAGING_PREWARM=1"
 set "LICHII_MEM_PREWARM=0"
+REM (17/12) LICHII_INTEL_MEM_POOL=1: reusa la memoria de GPU liberada en vez de pedirla de nuevo al driver
+REM      (al entrar a Kokiri, 160 ms por cuadro pidiendo memoria). Sin el prewarm (que choca con el commit).
+set "LICHII_INTEL_MEM_POOL=1"
 set "LICHII_OOT_TEX_GAP=1"
 REM 7) (noche) LICHII_ZERO_TRIM_CAP=1: la limpieza de memoria en ceros de Windows se hace en
 REM    pedazos de 1 MiB (upstream #2233, de Fritchii): una sola llamada larga frenaba al juego.
