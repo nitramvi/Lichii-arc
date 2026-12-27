@@ -610,7 +610,7 @@ void CountPrecompiledReason(const char* reason) {
 
 // NX2INFO3: storage buffer descriptors keep their write extent. A file of another version is
 // prepared again.
-constexpr std::string_view PrecompiledInfosMagic{"NX2INFO6"};
+constexpr std::string_view PrecompiledInfosMagic{"NX2INFO7"};
 
 /// EDEN_NX2_PRECOMPILED_FAST=0: precompiled pipelines are translated on the GPU thread like the
 /// others (their kept infos and SPIR-V unused), to compare.

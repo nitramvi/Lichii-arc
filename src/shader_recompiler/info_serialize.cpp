@@ -13,10 +13,10 @@ namespace {
 // Every field of Info is listed in VisitInfo below. An info that grows a field has to be listed
 // there too: this size check fails the build until it is (update the size with it).
 #if defined(_MSC_VER) && defined(_WIN64)
-static_assert(sizeof(Info) == 7088,
+static_assert(sizeof(Info) == 7384,
               "Shader::Info changed: list the new fields in VisitInfo, then update this size");
 // The descriptors are held in vectors, so a field they grow does not change sizeof(Info).
-static_assert(sizeof(ConstantBufferDescriptor) == 8 && sizeof(StorageBufferDescriptor) == 80 &&
+static_assert(sizeof(ConstantBufferDescriptor) == 8 && sizeof(StorageBufferDescriptor) == 84 &&
                   sizeof(TextureBufferDescriptor) == 40 && sizeof(ImageBufferDescriptor) == 28 &&
                   sizeof(TextureDescriptor) == 48 && sizeof(ImageDescriptor) == 44,
               "A Shader::Info descriptor changed: list the new fields in its Visit function below, "
@@ -187,6 +187,7 @@ void VisitStorageBuffer(Io& io, D& d) {
     io(d.is_written);
     io(d.indirect_offset);
     VisitWriteExtent(io, d.write_extent);
+    io(d.is_bindless_cbuf);
 }
 template <typename Io, typename D>
 void VisitTextureBuffer(Io& io, D& d) {
@@ -257,6 +258,7 @@ void VisitImage(Io& io, D& d) {
             d.read_format.reset();
         }
     }
+    io(d.is_pixel_state);
 }
 
 template <typename Io, typename D>
@@ -359,6 +361,7 @@ void VisitInfo(Io& io, I& info) {
     io(info.binds_unmapped_pointer_word);
     io(info.uses_cooperative_matrix);
     io(info.native_global_bounds);
+    io(info.storage_buffer_array);
     io(info.uses_atomic_image_u32);
     io(info.uses_shadow_lod);
     io(info.uses_rescaling_uniform);
@@ -381,6 +384,7 @@ void VisitInfo(Io& io, I& info) {
     io(info.texture_descriptors);
     io(info.handle_programs);
     io(info.image_descriptors);
+    io(info.rect_textures);
 }
 
 } // Anonymous namespace
