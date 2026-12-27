@@ -36,6 +36,7 @@
 #include "common/common_types.h"
 #include "common/fs/fs_util.h"
 #include "common/logging.h"
+#include "common/settings.h"
 #include "core/core.h"
 #include "core/file_sys/nup_writer.h"
 #ifdef LICHII_NX_TOOLS

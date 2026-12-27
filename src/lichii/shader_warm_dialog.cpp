@@ -19,6 +19,7 @@
 #include <QStyle>
 #include <QVBoxLayout>
 
+#include "common/settings.h"
 #include "lichii/game_dialog_layout.h"
 #include "lichii/shader_warm_dialog.h"
 #include "lichii/spotlight/notice.h"
