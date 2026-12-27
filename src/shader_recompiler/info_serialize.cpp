@@ -18,7 +18,7 @@ static_assert(sizeof(Info) == 7384,
 // The descriptors are held in vectors, so a field they grow does not change sizeof(Info).
 static_assert(sizeof(ConstantBufferDescriptor) == 8 && sizeof(StorageBufferDescriptor) == 84 &&
                   sizeof(TextureBufferDescriptor) == 40 && sizeof(ImageBufferDescriptor) == 28 &&
-                  sizeof(TextureDescriptor) == 48 && sizeof(ImageDescriptor) == 44,
+                  sizeof(TextureDescriptor) == 48 && sizeof(ImageDescriptor) == 48,
               "A Shader::Info descriptor changed: list the new fields in its Visit function below, "
               "then update these sizes and PrecompiledInfosMagic (vk_pipeline_cache.cpp)");
 static_assert(sizeof(StorageWriteExtent) == 60,
