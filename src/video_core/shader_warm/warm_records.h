@@ -48,6 +48,8 @@ constexpr u64 DefaultAttributeTypes = 0x555555555555f555ULL;
 /// an older builder is built again at launch (WarmFilesStale). 2: Mario Kart World's .esetb
 /// effects. 3: .ptcl particle effects (Fire Emblem). 4: graphics programs (warm-graphics.bin,
 /// lichii-arc). 5: bare programs in the zstd frames of asset packs (Kirby Air Riders, upstream's 4).
+/// Upstream's 5 (NDSR upscaler packs, Donkey Kong Bananza) is read by the same 5 here: a 5 built
+/// before it misses those packs only without LICHII_WARM_FULL_SCAN, which reads NDSR packs too.
 constexpr u32 WarmBuilderVersion = 5;
 
 /// lichii-arc: LICHII_WARM_TESS=1 adds the tessellated programs of the game files (each BNSH

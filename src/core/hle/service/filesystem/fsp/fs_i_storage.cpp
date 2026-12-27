@@ -10,6 +10,7 @@
 #include <fmt/format.h>
 
 #include "common/lichii_diag.h"
+#include "common/nx2_activity.h"
 #include "common/settings.h"
 #include "core/core.h"
 #include "core/file_sys/common_funcs.h"
@@ -42,6 +43,7 @@ Result IStorage::Read(
 
     R_UNLESS(length >= 0, FileSys::ResultInvalidSize);
     R_UNLESS(offset >= 0, FileSys::ResultInvalidOffset);
+    R_UNLESS(static_cast<u64>(length) <= out_bytes.size(), FileSys::ResultInvalidSize);
     // lichii-arc: LICHII_DIAG — large reads of the game's data storage (RomFS) are loads.
     if (length >= 64 * 1024 && Common::LichiiDiag::Enabled()) {
         Common::LichiiDiag::NoteFileOpened(
@@ -59,7 +61,7 @@ Result IStorage::Read(
 
     // Read the data from the Storage backend
     const ReadTraceScope trace{ReadTraceSource::Storage, length};
-    backend->Read(out_bytes.data(), length, offset);
+    Common::Nx2Activity::NoteGuestRead(backend->Read(out_bytes.data(), length, offset));
     romfs_trace.OnRead(backend, static_cast<u64>(offset));
 
     R_SUCCEED();

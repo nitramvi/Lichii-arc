@@ -35,6 +35,10 @@
 #include "video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "video_core/vulkan_common/vulkan_wrapper.h"
 
+namespace Settings {
+bool SpeedLimitEnabled();
+}
+
 namespace VideoCommon {
 template <typename Trait>
 class QueryCacheBase;
@@ -978,6 +982,10 @@ private:
     FrameMark trace_frame_mark{};
     /// The pending sample covers exactly one frame, so its busy time can be shown.
     bool trace_gpu_publish{};
+
+    s64 trace_frame_end_ns{};
+    s64 trace_sample_begin_ns{};
+    s64 trace_sample_end_ns{};
 
     std::atomic<u32> gpu_busy_marks{};
     struct GpuBusySample {

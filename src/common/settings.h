@@ -301,6 +301,9 @@ struct Values {
 
     // Give the host core away while a guest thread spins on yields that find nothing to switch to.
     SwitchableSetting<bool> yield_backoff{linkage, false, "yield_backoff", Category::Cpu};
+#ifdef ARCHITECTURE_x86_64
+    SwitchableSetting<bool> static_cpu{linkage, false, "static_cpu", Category::Cpu};
+#endif
 
     Setting<bool> cpuopt_page_tables{linkage, true, "cpuopt_page_tables", Category::CpuDebug};
     Setting<bool> cpuopt_block_linking{linkage, true, "cpuopt_block_linking", Category::CpuDebug};
@@ -356,13 +359,8 @@ struct Values {
                                                   Category::Renderer, Specialization::Scalar};
     SwitchableSetting<u16, true> hdr_peak_luminance{linkage, 0, 0, 10000, "hdr_peak_luminance",
                                                  Category::Renderer, Specialization::Scalar};
-    SwitchableSetting<RendererBackend, true> renderer_backend{linkage,
-#if defined(__sun__) || defined(__managarm__)
-        RendererBackend::OpenGL_GLSL,
-#else
-        RendererBackend::Vulkan,
-#endif
-        "backend", Category::Renderer};
+    SwitchableSetting<RendererBackend, true> renderer_backend{linkage, RendererBackend::Vulkan,
+                                                              "backend", Category::Renderer};
     SwitchableSetting<u32> vulkan_device{linkage, 0, "vulkan_device", Category::Renderer, Specialization::RuntimeList};
 
     // Graphics Settings
@@ -1009,6 +1007,8 @@ struct Values {
     };
     Setting<bool> controller_navigation{linkage, true, "controller_navigation", Category::Controls};
     Setting<bool> enable_joycon_driver{linkage, true, "enable_joycon_driver", Category::Controls};
+    Setting<bool> enable_joycon2link_direct{linkage, false, "enable_joycon2link_direct",
+                                          Category::Controls};
     Setting<bool> enable_procon_driver{linkage, false, "enable_procon_driver", Category::Controls};
 
     SwitchableSetting<bool> vibration_enabled{linkage, true, "vibration_enabled",
@@ -1103,6 +1103,8 @@ struct Values {
     bool record_frame_times;
     Setting<bool> use_gdbstub{linkage, false, "use_gdbstub", Category::Debugging};
     Setting<u16> gdbstub_port{linkage, 6543, "gdbstub_port", Category::Debugging};
+    Setting<bool> gdbstub_allow_network{linkage, false, "gdbstub_allow_network",
+                                        Category::Debugging};
     SwitchableSetting<std::string> program_args{linkage,
                                                 std::string(),
                                                 "program_args",
@@ -1267,8 +1269,8 @@ void SetNceEnabled(bool enabled);
 bool IsNceEnabled();
 
 // A GDB stub port given on the command line: enables the stub for this run without changing
-// the saved use_gdbstub and gdbstub_port.
-void SetGdbStubLaunchPort(u16 port);
+// the saved use_gdbstub and gdbstub_port. No port takes that back.
+void SetGdbStubLaunchPort(std::optional<u16> port);
 bool IsGdbStubEnabled();
 u16 GdbStubPort();
 
@@ -1289,7 +1291,6 @@ bool SkipCpuInnerInvalidation();
 AstcRecompression GetAstcRecompression();
 void SetAstcRecompressionOverride(std::optional<AstcRecompression> recompression);
 
-bool IsOpenGL();
 
 bool IsDockedMode();
 

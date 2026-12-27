@@ -12,6 +12,9 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -23,13 +26,17 @@
 #include "core/frontend/graphics_context.h"
 #include "core/hle/ipc.h"
 #include "core/hle/kernel/k_process.h"
+#include "core/hle/kernel/k_readable_event.h"
+#include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/svc.h"
 #include "core/hle/service/hle_ipc.h"
+#include "core/hle/service/nvdrv/devices/nvhost_as_gpu.h"
 #include "core/hle/service/nvdrv/devices/nx2_stub_device.h"
 #include "core/hle/service/nx2_gsv.h"
 #include "core/hle/service/server_manager.h"
 #include "tests/core/system_test_context.h"
+#include "video_core/gpu.h"
 #include "video_core/nx2.h"
 
 namespace {
@@ -248,8 +255,150 @@ TEST_CASE("nx2:gpu 214 again on the same start does not make the GPU back wait f
     REQUIRE(space.WaitBacked(Start, 2, std::chrono::seconds{2}));
 }
 
-TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-backed GPU-only regions",
+TEST_CASE("nx2:gpu signals an unmap job whose session the game closed meanwhile",
           "[core][nx2_gsv]") {
+    ScopedSystemTestContext environment;
+    const auto previous_backend = Settings::values.renderer_backend.GetValue();
+    const auto previous_async = Settings::values.use_asynchronous_gpu_emulation.GetValue();
+    SCOPE_EXIT {
+        Settings::values.renderer_backend.SetValue(previous_backend);
+        Settings::values.use_asynchronous_gpu_emulation.SetValue(previous_async);
+    };
+    Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Null);
+    Settings::values.use_asynchronous_gpu_emulation.SetValue(true);
+
+    Core::System system;
+    REQUIRE(system.Initialize());
+    auto& kernel = system.Kernel();
+    Kernel::KThread bootstrap{kernel};
+    REQUIRE(Kernel::KThread::InitializeDummyThread(system, &bootstrap, nullptr).IsSuccess());
+    kernel.SetCurrentEmuThread(&bootstrap);
+    HeadlessWindow window;
+    REQUIRE(system.InitializeForGpuReplay(window, 0) == Core::SystemResultStatus::Success);
+    SCOPE_EXIT {
+        system.ShutdownMainProcess();
+        kernel.SetCurrentEmuThread(nullptr);
+        kernel.UnregisterKernelObject(&bootstrap);
+    };
+
+    Kernel::KProcess process{kernel};
+    Kernel::KAutoObject::Create(&process);
+    REQUIRE(process.GetPageTable()
+                .Initialize(Kernel::Svc::CreateProcessFlag::AddressSpace64Bit, false, false, false,
+                            Kernel::KMemoryManager::Pool::Application, 0x8000000, 0x1000,
+                            &kernel.GetSystemSystemResource(), kernel.GetSystemResourceLimit(),
+                            process.GetMemory(), 0)
+                .IsSuccess());
+    Kernel::Svc::CreateProcessParameter parameters{};
+    parameters.flags = Kernel::Svc::CreateProcessFlag::AddressSpace64Bit;
+    REQUIRE(
+        process.Initialize(kernel, parameters, kernel.GetSystemResourceLimit(), false).IsSuccess());
+    process.GetMemory().SetCurrentPageTable(process);
+    auto& handles = process.GetHandleTable();
+    REQUIRE(handles.Initialize(kernel, 8).IsSuccess());
+    Kernel::KThread client{kernel};
+    Kernel::KAutoObject::Create(&client);
+    REQUIRE(Kernel::KThread::InitializeDummyThread(system, &client, &process).IsSuccess());
+    kernel.SetCurrentEmuThread(&client);
+    SCOPE_EXIT {
+        handles.Finalize(kernel);
+        process.UnregisterThread(kernel, &client);
+        process.Close(kernel);
+        kernel.SetCurrentEmuThread(&bootstrap);
+        kernel.UnregisterKernelObject(&client);
+        process.GetResourceLimit()->Close(kernel);
+        process.GetPageTable().Finalize();
+        kernel.UnregisterKernelObject(&process);
+    };
+
+    std::optional<std::jthread> server_thread;
+    Service::ServerManager server{system};
+    server_thread.emplace(
+        kernel.RunOnHostCoreProcess("nx2-gpu-213-test", [&] { server.LoopProcess(); }));
+    auto manager = std::make_shared<Service::SessionRequestManager>(kernel, server);
+    auto session = std::make_shared<Service::INx2GpuSession>(system);
+    const auto call = [&](Service::HLERequestContext& ctx, u32 command, u32 first_word) {
+        std::array<u32, IPC::COMMAND_BUFFER_LENGTH> words{};
+        IPC::CommandHeader header{};
+        header.type.Assign(static_cast<IPC::CommandType>(
+            static_cast<u32>(IPC::CommandType::TIPC_CommandRegion) + command));
+        header.data_size.Assign(7);
+        std::memcpy(words.data(), &header, sizeof(header));
+        words[2] = first_word;
+        words[8] = first_word; // 213's job slot
+        ctx.SetSessionRequestManager(manager);
+        REQUIRE(ctx.PopulateFromIncomingCommandBuffer(words.data()).IsSuccess());
+        session->InvokeRequestTipc(ctx);
+    };
+
+    constexpr u32 Slot = 3;
+    Service::HLERequestContext get_event{kernel, process.GetMemory(), nullptr, &client};
+    call(get_event, 12, Slot);
+    Kernel::KReadableEvent* event{};
+    {
+        // The game's own handle to the event.
+        REQUIRE(get_event.WriteToOutgoingCommandBuffer().IsSuccess());
+        const Kernel::Handle handle = get_event.CommandBuffer()[3];
+        auto object = handles.GetObject<Kernel::KReadableEvent>(kernel, handle);
+        REQUIRE(object.IsNotNull());
+        event = object.GetPointerUnsafe();
+    }
+    Service::HLERequestContext unmap{kernel, process.GetMemory(), nullptr, &client};
+    call(unmap, 213, Slot);
+#ifdef __GLIBC__
+    // Overwrite freed memory, so a job that still uses the session crashes here.
+    mallopt(M_PERTURB, 0xa5);
+#endif
+    session.reset();
+#ifdef __GLIBC__
+    mallopt(M_PERTURB, 0);
+#endif
+    const auto signaled = [&] {
+        Kernel::KScopedSchedulerLock lk{kernel};
+        return event->IsSignaled(kernel);
+    };
+    CHECK_FALSE(signaled());
+
+    system.GPU().Start();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+    while (!signaled() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    CHECK(signaled());
+}
+
+namespace {
+
+constexpr u64 PoolBase = 0x4000'0000ULL;
+constexpr u64 RegionStart = 0x81'a76a'0000ULL;
+constexpr u64 RegionSize = 0x20'0000ULL;
+
+struct MappingEvents {
+    enum class Step { Publish, Invalidate, Bind, Destroy };
+    std::vector<Step> steps;
+    std::vector<std::tuple<u64, u64, u64>> maps;
+    std::vector<std::pair<u64, u64>> unmaps;
+    std::vector<std::tuple<u64, u64, u64, bool>> tiles;
+    std::vector<size_t> tiles_at_destroy;
+    std::mutex mutex;
+
+    void FlushRegion(DAddr device, u64 size, VideoCommon::CacheType type) {
+        CHECK(device == std::get<0>(tiles.back()));
+        CHECK(size == std::get<2>(tiles.back()));
+        CHECK(type == VideoCommon::CacheType::TextureCache);
+        steps.push_back(Step::Publish);
+    }
+    void Unmap(DAddr, u64) {
+        steps.push_back(Step::Invalidate);
+    }
+    void Map(DAddr, u64 cpu, u64, Core::Asid, bool track) {
+        CHECK(cpu == std::get<1>(tiles.back()));
+        CHECK(track);
+        steps.push_back(Step::Bind);
+    }
+};
+
+void WithGpuOnlyRegion(u64 program_id, const auto& exercise) {
     ScopedSystemTestContext environment;
     const auto previous_backend = Settings::values.renderer_backend.GetValue();
     const auto previous_async = Settings::values.use_asynchronous_gpu_emulation.GetValue();
@@ -292,7 +441,7 @@ TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-back
     };
     Kernel::Svc::CreateProcessParameter parameters{};
     parameters.flags = Kernel::Svc::CreateProcessFlag::AddressSpace64Bit;
-    parameters.program_id = 0x040019A01E2F2001ULL;
+    parameters.program_id = program_id;
     REQUIRE(
         process.Initialize(kernel, parameters, kernel.GetSystemResourceLimit(), false).IsSuccess());
     SCOPE_EXIT {
@@ -323,21 +472,34 @@ TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-back
     auto& registry = Registry::Get();
     registry.Reset();
     Tegra::Nx2ClearSparseRegions();
-    std::vector<std::tuple<u64, u64, u64>> maps;
-    std::vector<std::pair<u64, u64>> unmaps;
-    std::mutex event_mutex;
+    MappingEvents events;
     registry.AddListener(
-        &maps,
+        &events,
         [&](u64 gpu, u64 cpu, u64 sz) {
-            std::scoped_lock lk{event_mutex};
-            maps.emplace_back(gpu, cpu, sz);
+            std::scoped_lock lk{events.mutex};
+            events.maps.emplace_back(gpu, cpu, sz);
         },
         [&](u64 gpu, u64 sz) {
-            std::scoped_lock lk{event_mutex};
-            unmaps.emplace_back(gpu, sz);
+            std::scoped_lock lk{events.mutex};
+            events.unmaps.emplace_back(gpu, sz);
+        },
+        {},
+        [&](u64, u64, bool create) {
+            if (!create) {
+                std::scoped_lock lk{events.mutex};
+                events.steps.push_back(MappingEvents::Step::Destroy);
+                events.tiles_at_destroy.push_back(events.tiles.size());
+            }
+        },
+        {},
+        [&](u64 gpu, u64 cpu, u64 sz, bool publish) {
+            std::scoped_lock lk{events.mutex};
+            events.tiles.emplace_back(gpu, cpu, sz, publish);
+            Service::Nvidia::Devices::RemapSparseTile(events, publish ? &events : nullptr, gpu, cpu,
+                                                      sz, Core::Asid{});
         });
     SCOPE_EXIT {
-        registry.RemoveListener(&maps);
+        registry.RemoveListener(&events);
         registry.Reset();
         Tegra::Nx2ClearSparseRegions();
     };
@@ -349,7 +511,6 @@ TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-back
     auto session = std::make_shared<Service::INx2GpuSession>(system);
 
     // 1. Register guest memory pool (sub 101) -> handle 1.
-    constexpr u64 PoolBase = 0x4000'0000ULL;
     constexpr u64 PoolSize = 0x100'0000ULL;
     {
         std::array<u32, IPC::COMMAND_BUFFER_LENGTH> words{};
@@ -370,13 +531,11 @@ TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-back
     }
 
     // 2. Create a non-sparse GPU-only region (sub 214, w[7] = 0xc -> lazily backed).
-    constexpr u64 RegionStart = 0x81'a76a'0000ULL;
-    constexpr u64 RegionSize = 0x20'0000ULL;
-    {
+    const auto region_command = [&](u32 command) {
         std::array<u32, IPC::COMMAND_BUFFER_LENGTH> words{};
         IPC::CommandHeader header{};
         header.type.Assign(static_cast<IPC::CommandType>(
-            static_cast<u32>(IPC::CommandType::TIPC_CommandRegion) + 214));
+            static_cast<u32>(IPC::CommandType::TIPC_CommandRegion) + command));
         header.data_size.Assign(11);
         std::memcpy(words.data(), &header, sizeof(header));
         const u64 last = RegionStart + RegionSize - 1;
@@ -389,7 +548,8 @@ TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-back
         ctx.SetSessionRequestManager(manager);
         REQUIRE(ctx.PopulateFromIncomingCommandBuffer(words.data()).IsSuccess());
         session->InvokeRequestTipc(ctx);
-    }
+    };
+    region_command(214);
 
     struct SparseMapRequest {
         u64 gpu_address;
@@ -429,33 +589,100 @@ TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-back
     };
 
     {
-        std::scoped_lock lk{event_mutex};
-        maps.clear();
-        unmaps.clear();
+        std::scoped_lock lk{events.mutex};
+        events.maps.clear();
+        events.unmaps.clear();
     }
+    exercise(send_216, events, region_command);
+}
 
-    // Compressible, non-cacheable, or oversized requests remain kept out of MapAt.
-    send_216({RegionStart, 0x10000, 0, 1, 0, 0xfe, 0x6, 0, 0, 1, 0, 0x10000});
-    send_216({RegionStart, 0x10000, 0, 0, 0, 0x6, 0x6, 0, 0, 1, 0, 0x10000});
-    send_216({RegionStart, 0x20000, 0, 1, 0, 0x6, 0x6, 0, 0, 1, 0, 0x10000});
-    {
-        std::scoped_lock lk{event_mutex};
-        CHECK(maps.empty());
-    }
+}
 
-    // Cacheable uncompressed 64 KiB tile maps through to the pool and unmaps cleanly.
-    send_216({RegionStart + 0x10000, 0x10000, 0, 1, 0, 0x6, 0x6, 0, 0, 1, 0, 0x30000});
-    {
-        std::scoped_lock lk{event_mutex};
-        REQUIRE(maps.size() == 1);
-        CHECK(maps[0] ==
-              std::tuple<u64, u64, u64>{RegionStart + 0x10000, PoolBase + 0x30000, u64{0x10000}});
-    }
+TEST_CASE("nx2:gpu 216 maps cacheable uncompressed 64 KiB tiles into lazily-backed GPU-only regions",
+          "[core][nx2_gsv]") {
+    WithGpuOnlyRegion(0x040019A01E2F2001ULL, [](const auto& send_216, MappingEvents& events, auto) {
+        // Compressible, non-cacheable, or oversized requests remain kept out of MapAt.
+        send_216({RegionStart, 0x10000, 0, 1, 0, 0xfe, 0x6, 0, 0, 1, 0, 0x10000});
+        send_216({RegionStart, 0x10000, 0, 0, 0, 0x6, 0x6, 0, 0, 1, 0, 0x10000});
+        send_216({RegionStart, 0x20000, 0, 1, 0, 0x6, 0x6, 0, 0, 1, 0, 0x10000});
+        send_216({RegionStart, RegionSize, 0, 1, 0, 8, 6, 0, 0, 1, 0, 0});
+        {
+            std::scoped_lock lk{events.mutex};
+            CHECK(events.maps.empty());
+        }
 
-    send_216({RegionStart + 0x10000, 0x10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-    {
-        std::scoped_lock lk{event_mutex};
-        REQUIRE(unmaps.size() == 1);
-        CHECK(unmaps[0] == std::pair<u64, u64>{RegionStart + 0x10000, u64{0x10000}});
-    }
+        // Cacheable uncompressed 64 KiB tile maps through to the pool and unmaps cleanly.
+        send_216({RegionStart + 0x10000, 0x10000, 0, 1, 0, 0x6, 0x6, 0, 0, 1, 0, 0x30000});
+        {
+            std::scoped_lock lk{events.mutex};
+            REQUIRE(events.maps.size() == 1);
+            CHECK(events.maps[0] ==
+                  std::tuple<u64, u64, u64>{RegionStart + 0x10000, PoolBase + 0x30000, u64{0x10000}});
+        }
+
+        send_216({RegionStart + 0x10000, 0x10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+        std::scoped_lock lk{events.mutex};
+        REQUIRE(events.unmaps.size() == 1);
+        CHECK(events.unmaps[0] == std::pair<u64, u64>{RegionStart + 0x10000, u64{0x10000}});
+        CHECK(events.tiles.empty());
+    });
+}
+
+TEST_CASE("nx2:gpu 216 preserves a temporary world-map writer before its pages change",
+          "[core][nx2_gsv]") {
+    WithGpuOnlyRegion(Settings::MarioKartWorldProgramId, [](const auto& send_216,
+                                                            MappingEvents& events, auto) {
+        send_216({RegionStart, 0x10000, 0, 1, 0, 8, 6, 0, 0, 1, 0, 0});
+        send_216({RegionStart, RegionSize, 0, 0, 0, 8, 6, 0, 0, 1, 0, 0});
+        send_216({RegionStart, RegionSize, 1, 1, 0, 8, 6, 0, 0, 1, 0, 0});
+        send_216({RegionStart, RegionSize, 0, 1, 0, 6, 6, 0, 0, 1, 0, 0});
+        send_216({RegionStart, RegionSize, 0, 1, 0, 8, 6, 0, 0, 1, 0, 0x100'0000});
+        send_216({RegionStart, RegionSize, 0, 1, 0, 8, 6, 0, 0, 1, 0, 0x10000});
+        send_216({RegionStart, RegionSize, 0, 1, 0, 8, 6, 0, 0, 1, 0, 0x30000});
+        send_216({RegionStart, RegionSize, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+        std::scoped_lock lk{events.mutex};
+        CHECK(events.maps.empty());
+        CHECK(events.unmaps.empty());
+        REQUIRE(events.tiles.size() == 3);
+        CHECK(events.tiles[0] == std::make_tuple(RegionStart, PoolBase + 0x10000, RegionSize, false));
+        CHECK(events.tiles[1] == std::make_tuple(RegionStart, PoolBase + 0x30000, RegionSize, true));
+        CHECK(events.tiles[2] == std::make_tuple(RegionStart, u64{0}, RegionSize, true));
+        using Step = MappingEvents::Step;
+        CHECK(events.steps == std::vector{Step::Invalidate, Step::Bind, Step::Publish,
+                                          Step::Invalidate, Step::Bind, Step::Publish,
+                                          Step::Invalidate});
+    });
+}
+
+TEST_CASE("nx2:gpu retires a mapped world writer before destroying or replacing its region",
+          "[core][nx2_gsv][world_map_retire]") {
+    WithGpuOnlyRegion(
+        Settings::MarioKartWorldProgramId,
+        [](const auto& send_216, MappingEvents& events, const auto& region_command) {
+            const auto attach = [&] {
+                send_216({RegionStart, RegionSize, 0, 1, 0, 8, 6, 0, 0, 1, 0, 0x10000});
+            };
+            attach();
+            region_command(214);
+            attach();
+            send_216({RegionStart, 0x10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+            region_command(215);
+            region_command(214);
+            attach();
+            send_216({RegionStart, RegionSize, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+            region_command(215);
+            std::scoped_lock lk{events.mutex};
+            CHECK(events.tiles_at_destroy == std::vector<size_t>{2, 5, 7});
+            REQUIRE(events.tiles.size() == 7);
+            CHECK(events.tiles[1] == std::make_tuple(RegionStart, u64{0}, RegionSize, true));
+            CHECK(events.tiles[3] == std::make_tuple(RegionStart, u64{0}, u64{0x10000}, true));
+            CHECK(events.tiles[4] == std::make_tuple(RegionStart, u64{0}, RegionSize, true));
+            using Step = MappingEvents::Step;
+            CHECK(events.steps == std::vector{Step::Invalidate, Step::Bind, Step::Publish,
+                                              Step::Invalidate, Step::Destroy, Step::Invalidate,
+                                              Step::Bind, Step::Publish, Step::Invalidate,
+                                              Step::Publish, Step::Invalidate, Step::Destroy,
+                                              Step::Invalidate, Step::Bind, Step::Publish,
+                                              Step::Invalidate, Step::Destroy});
+        });
 }

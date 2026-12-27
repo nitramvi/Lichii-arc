@@ -1,6 +1,10 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eglantine Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
@@ -11,6 +15,7 @@
 
 #include "common/display_hdr.h"
 #include "common/dkb_frame_trace.h"
+#include "common/nx2_activity.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "common/thread.h"
@@ -336,14 +341,8 @@ Frame* PresentManager::GetRenderFrame() {
     }
     blocked_time.fetch_add((std::chrono::steady_clock::now() - waiting).count(),
                            std::memory_order_relaxed);
-    frame->present_done.Reset();
-    frame->color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-    frame->present_spacing = {};
-    frame->game_frame_presents = 1;
-#ifdef EGLANTINE_STREAMLINE
-    frame->frame_gen = false;
-#endif
-
+    Common::Nx2Activity::NoteDisplayWait(Common::Nx2Activity::DisplayWait::FreeFrame, waiting);
+    frame->ResetForRender();
     return frame;
 }
 
@@ -393,12 +392,19 @@ VkFormat PresentManager::GetFrameImageFormat(VkFormat image_view_format) const {
 
 void PresentManager::RecreateFrame(Frame* frame, u32 width, u32 height, VkFormat image_view_format,
                                    VkRenderPass rd, bool storage) {
+    CreateFrame(frame, width, height, GetFrameImageFormat(image_view_format), image_view_format, rd,
+                storage, memory_allocator);
+}
+
+void PresentManager::CreateFrame(Frame* frame, u32 width, u32 height, VkFormat frame_image_format,
+                                 VkFormat image_view_format, VkRenderPass rd, bool storage,
+                                 MemoryAllocator& allocator) {
     auto& dld = device.GetLogical();
 
     frame->width = width;
     frame->height = height;
     frame->format = image_view_format;
-    frame->image_format = GetFrameImageFormat(image_view_format);
+    frame->image_format = frame_image_format;
     frame->storage_capable = CanStoreToFrame(device.GetPhysical(), frame->image_format);
 
     const bool with_storage = storage && frame->storage_capable;
@@ -407,7 +413,7 @@ void PresentManager::RecreateFrame(Frame* frame, u32 width, u32 height, VkFormat
         storage_usage = VK_IMAGE_USAGE_STORAGE_BIT;
     }
 
-    frame->image = memory_allocator.CreateImage({
+    frame->image = allocator.CreateImage({
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
         .flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT,
@@ -787,7 +793,9 @@ void PresentManager::CopyToSwapchainImpl(Frame* frame, bool& submitted) {
     }
 
     if (host_vsync) {
+        const auto waiting = std::chrono::steady_clock::now();
         WaitForDisplay();
+        Common::Nx2Activity::NoteDisplayWait(Common::Nx2Activity::DisplayWait::Acquire, waiting);
     }
     // Bounded like CopyToSwapchain: a surface that keeps going out of date (or an acquire that
     // keeps timing out) must not hold this frame for ever. The swapchain stays marked outdated,

@@ -179,10 +179,9 @@ template <bool TO_LINEAR, u32 BYTES_PER_PIXEL>
 void SwizzleSubrectImpl(std::span<u8> output, std::span<const u8> input, u32 width, u32 height,
                         u32 depth, u32 origin_x, u32 origin_y, u32 extent_x, u32 num_lines,
                         u32 block_height, u32 block_depth, u32 pitch_linear, bool native_tiling,
-                        bool reverse_linear_rows, u32 origin_z) {
+                        u32 origin_z, bool reverse_linear_rows) {
     // origin_z: the first layer or slice of a DMA copy; reverse_linear_rows: a negative linear
     // pitch, the buffer holds the rows bottom up (Eglantine 91304ea6ae).
-
     // We can configure here a custom pitch
     // As it's not exposed 'width * BYTES_PER_PIXEL' will be the expected pitch.
     const u32 pitch = pitch_linear;
@@ -197,24 +196,31 @@ void SwizzleSubrectImpl(std::span<u8> output, std::span<const u8> input, u32 wid
     const u32 block_depth_mask = (1U << block_depth) - 1;
     const u32 x_shift = GOB_SIZE_SHIFT + block_height + block_depth;
 
+    // No line of the surface is at such an origin, and the lines left in a slice would wrap.
+    if (origin_y >= height) {
+        return;
+    }
     u32 unprocessed_lines = num_lines;
     u32 extent_y = (std::min)(num_lines, height - origin_y);
     // Power of two pixels never straddle a 16-byte unit: copy each row in runs of whole units
     // (and the partial ones at its ends) from the unit table.
     constexpr bool unit_runs = std::has_single_bit(BYTES_PER_PIXEL);
     [[maybe_unused]] const auto unit_offsets = GobUnitOffsets(native_tiling);
+    // The linear side holds num_lines lines, one after another whichever slice they are in.
+    size_t slice_linear = 0;
 
-    for (u32 z = origin_z; z < depth; ++z) {
-        const u32 slice = z - origin_z;
+    for (u32 slice = 0; origin_z + slice < depth; ++slice) {
+        const u32 z = slice + origin_z;
         const u32 offset_z = (z >> block_depth) * slice_size +
                              ((z & block_depth_mask) << (GOB_SIZE_SHIFT + block_height));
         const u32 lines_in_y = (std::min)(unprocessed_lines, extent_y);
         for (u32 line = 0; line < lines_in_y; ++line) {
             const u32 y = line + origin_y;
             const u32 swizzled_y = pdep<SWIZZLE_Y_BITS>(y);
-            const size_t linear_row = reverse_linear_rows
-                                          ? size_t{unprocessed_lines} - line - 1
-                                          : size_t{slice} * height + line;
+            // A negative linear pitch (reverse_linear_rows): the buffer holds the rows bottom up.
+            const size_t linear_offset = reverse_linear_rows
+                                             ? (size_t{unprocessed_lines} - line - 1) * pitch
+                                             : slice_linear + size_t{line} * pitch;
 
             const u32 block_y = y >> GOB_SIZE_Y_SHIFT;
             const u32 offset_y = (block_y >> block_height) * block_size +
@@ -224,7 +230,7 @@ void SwizzleSubrectImpl(std::span<u8> output, std::span<const u8> input, u32 wid
                 const u32* const row_offsets = &unit_offsets[(y & (GOB_SIZE_Y - 1)) * 4];
                 const u32 x_begin = origin_x * BYTES_PER_PIXEL;
                 const u32 x_end = (origin_x + extent_x) * BYTES_PER_PIXEL;
-                const size_t row_linear = linear_row * pitch;
+                const size_t row_linear = linear_offset;
                 for (u32 x = x_begin; x < x_end;) {
                     const u32 run = (std::min)(16 - (x & 15), x_end - x);
                     const u32 swizzled_offset = offset_z + offset_y +
@@ -249,7 +255,7 @@ void SwizzleSubrectImpl(std::span<u8> output, std::span<const u8> input, u32 wid
                 const u32 swizzled_offset = NativeGobOffset(base_swizzled_offset + (swizzled_x | swizzled_y), native_tiling);
 
                 const size_t unswizzled_offset =
-                    linear_row * pitch + column * BYTES_PER_PIXEL;
+                    linear_offset + column * BYTES_PER_PIXEL;
 
                 u8* const dst = &output[TO_LINEAR ? swizzled_offset : unswizzled_offset];
                 const u8* const src = &input[TO_LINEAR ? unswizzled_offset : swizzled_offset];
@@ -258,6 +264,7 @@ void SwizzleSubrectImpl(std::span<u8> output, std::span<const u8> input, u32 wid
             }
         }
         unprocessed_lines -= lines_in_y;
+        slice_linear += size_t{lines_in_y} * pitch;
         if (unprocessed_lines == 0) {
             return;
         }
@@ -314,14 +321,14 @@ void SwizzleTexture(std::span<u8> output, std::span<const u8> input, u32 bytes_p
 void SwizzleSubrect(std::span<u8> output, std::span<const u8> input, u32 bytes_per_pixel, u32 width,
                     u32 height, u32 depth, u32 origin_x, u32 origin_y, u32 extent_x, u32 extent_y,
                     u32 block_height, u32 block_depth, u32 pitch_linear, bool native_tiling,
-                    bool reverse_linear_rows, u32 origin_z) {
+                    u32 origin_z, bool reverse_linear_rows) {
     switch (bytes_per_pixel) {
 #define BPP_CASE(x)                                                                                \
     case x:                                                                                        \
         return SwizzleSubrectImpl<true, x>(output, input, width, height, depth, origin_x,          \
                                            origin_y, extent_x, extent_y, block_height,             \
                                            block_depth, pitch_linear, native_tiling, \
-                                           reverse_linear_rows, origin_z);
+                                           origin_z, reverse_linear_rows);
         BPP_CASE(1)
         BPP_CASE(2)
         BPP_CASE(3)
@@ -340,14 +347,14 @@ void SwizzleSubrect(std::span<u8> output, std::span<const u8> input, u32 bytes_p
 void UnswizzleSubrect(std::span<u8> output, std::span<const u8> input, u32 bytes_per_pixel,
                       u32 width, u32 height, u32 depth, u32 origin_x, u32 origin_y, u32 extent_x,
                       u32 extent_y, u32 block_height, u32 block_depth, u32 pitch_linear,
-                      bool native_tiling, bool reverse_linear_rows, u32 origin_z) {
+                      bool native_tiling, u32 origin_z, bool reverse_linear_rows) {
     switch (bytes_per_pixel) {
 #define BPP_CASE(x)                                                                                \
     case x:                                                                                        \
         return SwizzleSubrectImpl<false, x>(output, input, width, height, depth, origin_x,         \
                                             origin_y, extent_x, extent_y, block_height,            \
                                             block_depth, pitch_linear, native_tiling, \
-                                           reverse_linear_rows, origin_z);
+                                           origin_z, reverse_linear_rows);
         BPP_CASE(1)
         BPP_CASE(2)
         BPP_CASE(3)

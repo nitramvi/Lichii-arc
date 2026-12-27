@@ -16,6 +16,7 @@
 #include "common/cpu_features.h"
 #include "common/logging.h"
 #include "common/nextendo.h"
+#include "common/scope_exit.h"
 #include "common/thread_cpu_clock.h"
 #include "common/uint128.h"
 
@@ -126,6 +127,9 @@ const std::atomic<u32>* CoreTiming::InlineCntpctMode() const {
 #endif
 
 namespace {
+// Only the host timer thread may skip a wake. It rechecks the queue after the callback.
+thread_local const CoreTiming* host_timer{};
+thread_local const EventType* firing_one_shot{};
 
 // One second of the timer thread's waits, for EDEN_NX2_HOSTTIMING_STATS.
 struct HostWaitWindow {
@@ -226,6 +230,7 @@ void CoreTiming::Initialize(std::function<void()>&& on_thread_init_) {
             if (Settings::values.pin_gpu_threads.GetValue()) {
                 Common::PinCurrentThread(Common::PinnedRole::GuestCore);
             }
+            host_timer = this;
             on_thread_init();
             has_started = true;
 
@@ -342,7 +347,9 @@ void CoreTiming::ScheduleEvent(std::chrono::nanoseconds ns_into_future,
         (*h).handle = h;
     }
 
-    event.Set();
+    if (host_timer != this || !event_type || firing_one_shot != event_type.get()) {
+        event.Set();
+    }
 }
 
 void CoreTiming::RescheduleEvent(std::chrono::nanoseconds ns_into_future,
@@ -402,7 +409,7 @@ void CoreTiming::RescheduleEvent(std::chrono::nanoseconds ns_into_future,
         }
     }
 
-    if (should_wake) {
+    if (should_wake && (host_timer != this || firing_one_shot != event_type.get())) {
         event.Set();
     }
 }
@@ -548,7 +555,12 @@ CoreTiming::NextEvents CoreTiming::AdvanceEvents() {
 
                 basic_lock.unlock();
 
-                event_type->callback(evt_time, late);
+                {
+                    const auto* previous = firing_one_shot;
+                    firing_one_shot = event_type.get();
+                    SCOPE_EXIT { firing_one_shot = previous; };
+                    event_type->callback(evt_time, late);
+                }
 
                 basic_lock.lock();
             } else {

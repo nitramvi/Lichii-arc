@@ -3,12 +3,18 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <latch>
 
 #include "common/div_ceil.h"
+#include "common/logging.h"
+#include "common/scope_exit.h"
 #include "video_core/texture_cache/decode_bc.h"
 #include "video_core/texture_cache/decode_etc.h"
+#include "video_core/texture_cache/formatter.h"
+#include "video_core/textures/workers.h"
 
 namespace VideoCommon {
 namespace {
@@ -16,6 +22,9 @@ namespace {
 using VideoCore::Surface::PixelFormat;
 using Color = std::array<int, 3>;
 using Block = std::array<u8, 64>;
+
+/// Smaller levels decode faster on the calling thread than it takes to wake the workers.
+constexpr size_t MIN_PARALLEL_BLOCKS = 2048;
 
 // The bit layouts and modifier tables are defined in the Khronos Data Format Specification.
 constexpr int COLOR_MODIFIER[8][4] = {
@@ -150,7 +159,7 @@ void DecodeColor(const u8* data, Block& block, bool punchthrough) {
 
 void DecodeChannel(const u8* data, Block& block, u32 texel_bytes, u32 offset, bool alpha,
                    bool is_signed) {
-    const int base = is_signed ? std::max(-127, int(static_cast<s8>(data[0]))) : data[0];
+    const int base = is_signed ? (std::max)(-127, int(static_cast<s8>(data[0]))) : data[0];
     const int multiplier = data[1] >> 4;
     const auto& table = EAC_MODIFIER[data[1] & 15];
     u64 selectors = 0;
@@ -164,10 +173,11 @@ void DecodeChannel(const u8* data, Block& block, u32 texel_bytes, u32 offset, bo
             block[dst] = static_cast<u8>(std::clamp(base + modifier * multiplier, 0, 255));
             continue;
         }
-        const int scaled = base * 8 + (is_signed ? 0 : 4) + modifier * std::max(1, multiplier * 8);
+        const int scaled =
+            base * 8 + (is_signed ? 0 : 4) + modifier * (std::max)(1, multiplier * 8);
         int value;
         if (is_signed) {
-            const int magnitude = std::min(std::abs(scaled), 1023);
+            const int magnitude = (std::min)(std::abs(scaled), 1023);
             value = (magnitude << 5) | (magnitude >> 5);
             if (scaled < 0) {
                 value = -value;
@@ -185,7 +195,6 @@ void DecodeChannel(const u8* data, Block& block, u32 texel_bytes, u32 offset, bo
 
 void DecompressEtc2(std::span<const u8> input, std::span<u8> output, BufferImageCopy& copy,
                     PixelFormat format) {
-    using VideoCore::Surface::BytesPerBlock;
     const bool single =
         format == PixelFormat::EAC_R11_UNORM || format == PixelFormat::EAC_R11_SNORM;
     const bool dual =
@@ -196,43 +205,86 @@ void DecompressEtc2(std::span<const u8> input, std::span<u8> output, BufferImage
         format == PixelFormat::ETC2_RGBA_UNORM || format == PixelFormat::ETC2_RGBA_SRGB;
     const bool punchthrough =
         format == PixelFormat::ETC2_RGB_PTA_UNORM || format == PixelFormat::ETC2_RGB_PTA_SRGB;
-    const u32 block_bytes = BytesPerBlock(format);
+    const size_t block_bytes = VideoCore::Surface::BytesPerBlock(format);
     const u32 texel_bytes = ConvertedBytesPerBlock(format);
     const auto [width, height, depth] = copy.image_extent;
-    const u32 block_row = Common::DivCeil(copy.buffer_row_length, 4U);
-    const u32 block_slice = block_row * Common::DivCeil(copy.buffer_image_height, 4U);
+    const u32 columns = Common::DivCeil(width, 4U);
+    const u32 rows = Common::DivCeil(height, 4U);
+    const size_t block_row = Common::DivCeil(copy.buffer_row_length, 4U);
+    const size_t block_slice = block_row * Common::DivCeil(copy.buffer_image_height, 4U);
     const size_t texel_row = size_t{width} * texel_bytes;
     const size_t texel_slice = texel_row * height;
-    const u32 slices = depth * copy.image_subresource.num_layers;
-    for (u32 z = 0; z < slices; ++z) {
-        for (u32 y = 0; y < height; y += 4) {
-            for (u32 x = 0; x < width; x += 4) {
-                const u8* data =
-                    input.data() +
-                    (size_t{z} * block_slice + (y / 4) * block_row + x / 4) * block_bytes;
-                Block decoded;
-                if (single || dual) {
-                    DecodeChannel(data, decoded, texel_bytes, 0, false, is_signed);
-                    if (dual) {
-                        DecodeChannel(data + 8, decoded, texel_bytes, 2, false, is_signed);
-                    }
-                } else {
-                    DecodeColor(data + (alpha ? 8 : 0), decoded, punchthrough);
-                    if (alpha) {
-                        DecodeChannel(data, decoded, 4, 3, true, false);
-                    }
+    const size_t slices = size_t{depth} * copy.image_subresource.num_layers;
+    copy.buffer_size = slices * texel_slice;
+    if (copy.buffer_size == 0) {
+        return;
+    }
+    const size_t input_blocks = (slices - 1) * block_slice + (rows - 1) * block_row + columns;
+    if (copy.buffer_size > output.size() || input_blocks > input.size() / block_bytes) {
+        LOG_ERROR(HW_GPU,
+                  "{} level of {}x{}x{} does not fit its buffers: {} of {} blocks, {} of {} bytes",
+                  format, width, height, slices, input_blocks, input.size() / block_bytes,
+                  copy.buffer_size, output.size());
+        std::ranges::fill(output.first((std::min)(copy.buffer_size, output.size())), u8{0});
+        return;
+    }
+
+    const auto decode_row = [&](size_t index) {
+        const size_t z = index / rows;
+        const u32 y = static_cast<u32>(index % rows) * 4;
+        const u8* data = input.data() + (z * block_slice + (y / 4) * block_row) * block_bytes;
+        u8* destination = output.data() + z * texel_slice + y * texel_row;
+        const u32 lines = (std::min)(4U, height - y);
+        for (u32 x = 0; x < width; x += 4) {
+            Block decoded;
+            if (single || dual) {
+                DecodeChannel(data, decoded, texel_bytes, 0, false, is_signed);
+                if (dual) {
+                    DecodeChannel(data + 8, decoded, texel_bytes, 2, false, is_signed);
                 }
-                u8* destination =
-                    output.data() + z * texel_slice + y * texel_row + size_t{x} * texel_bytes;
-                const u32 row_bytes = std::min(4U, width - x) * texel_bytes;
-                for (u32 row = 0; row < std::min(4U, height - y); ++row) {
-                    std::memcpy(destination + row * texel_row,
-                                decoded.data() + row * 4 * texel_bytes, row_bytes);
+            } else {
+                DecodeColor(data + (alpha ? 8 : 0), decoded, punchthrough);
+                if (alpha) {
+                    DecodeChannel(data, decoded, 4, 3, true, false);
                 }
             }
+            const size_t line_bytes = size_t{(std::min)(4U, width - x)} * texel_bytes;
+            for (u32 line = 0; line < lines; ++line) {
+                std::memcpy(destination + line * texel_row,
+                            decoded.data() + size_t{line} * 4 * texel_bytes, line_bytes);
+            }
+            data += block_bytes;
+            destination += 4 * texel_bytes;
         }
+    };
+
+    const size_t block_rows = slices * rows;
+    std::atomic<size_t> next_row{0};
+    const auto decode_rows = [&] {
+        for (size_t row = next_row++; row < block_rows; row = next_row++) {
+            decode_row(row);
+        }
+    };
+    if (block_rows * columns < MIN_PARALLEL_BLOCKS) {
+        decode_rows();
+        return;
     }
-    copy.buffer_size = slices * texel_slice;
+    constexpr std::ptrdiff_t max_helpers = 7;
+    std::latch helpers{max_helpers};
+    std::ptrdiff_t queued = 0;
+    // Also when queueing a helper throws: the helpers already queued use the caller's buffers.
+    SCOPE_EXIT {
+        helpers.count_down(max_helpers - queued);
+        decode_rows();
+        helpers.wait();
+    };
+    auto& workers = Tegra::Texture::GetThreadWorkers();
+    while (queued < max_helpers && workers.TryQueueWork([&] {
+        decode_rows();
+        helpers.count_down();
+    })) {
+        ++queued;
+    }
 }
 
 } // namespace VideoCommon

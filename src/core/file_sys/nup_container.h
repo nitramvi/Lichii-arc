@@ -63,6 +63,9 @@ public:
         Addon = 2,
     };
 
+    enum class MetadataLayout { Standard, Shifted, ShiftedWithStandardControl };
+    static MetadataLayout DetectMetadataLayout(std::span<const u8> block);
+    static u16 MetadataTag(u16 stored, std::span<const u8> value, MetadataLayout layout);
 
     struct PackageInfo {
         u64 title_id{};
@@ -77,6 +80,7 @@ public:
 
         std::vector<u8> npdm;
         std::vector<u8> nacp;
+        std::optional<std::array<u8, 32>> legacy_build_id;
         std::string title_name;
         std::string publisher;
         std::string source_dump;
@@ -84,6 +88,8 @@ public:
         std::vector<u8> icon;
         std::vector<std::pair<std::string, std::vector<u8>>> localized_icons;
         std::string display_version;
+
+        std::string DisplayVersion() const;
     };
 
     struct ProgramSelection {
@@ -167,7 +173,13 @@ public:
     std::optional<u32> FindPackageSubdirectoryIndex(std::size_t package_index,
                                                     std::string_view path) const;
 
-    /// Stream-hashes every member file against its stored SHA-256.
+    /// Hashes every member file against its stored SHA-256, decoding compressed ones as a stream
+    /// from their extents; a member verifies exactly when it can be read and its hash matches.
+    /// Progress is (extent bytes done, total extent bytes), never with a total of zero. The
+    /// callback is called when the extent position has moved by 4 MiB or a member has ended, and
+    /// also at least every 4 MiB of decoded output, when the value may repeat; it is the cancel
+    /// too (return false), so a cancel is seen within 4 MiB of either. A cancel returns
+    /// ErrorIntegrityVerificationFailed, as a failed check does.
     Loader::ResultStatus VerifyIntegrity(
         std::function<bool(std::size_t, std::size_t)> progress_callback) const;
 
@@ -211,7 +223,6 @@ private:
                                            std::span<const std::size_t> siblings,
                                            ZstdProbeScratch& scratch) const;
     VirtualDir BuildPackageDir(u32 dir_index, bool serve_stand_ins);
-    std::vector<u8> ReadExtentRaw(const FileNode& node) const;
 
     VirtualFile file;
     Loader::ResultStatus status{Loader::ResultStatus::ErrorNullFile};

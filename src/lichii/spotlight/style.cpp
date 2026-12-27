@@ -11,6 +11,7 @@
 #include <QDialogButtonBox>
 #include <QFocusEvent>
 #include <QInputDialog>
+#include <QLayout>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
@@ -18,10 +19,12 @@
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollBar>
 #include <QStyleFactory>
 #include <QStyleOptionButton>
 #include <QStylePainter>
 
+#include "lichii/spotlight/big_picture.h"
 #include "lichii/spotlight/dialog.h"
 #include "lichii/spotlight/theme.h"
 
@@ -58,13 +61,18 @@ void PrepareComboPopup(QWidget* container) {
         view->setFrameShape(QFrame::NoFrame);
         view->setAutoFillBackground(false);
         view->viewport()->setAutoFillBackground(false);
+        if (auto* vbar = view->verticalScrollBar()) {
+            if (auto* parent = vbar->parentWidget(); parent && parent->layout()) {
+                parent->layout()->setContentsMargins(0, 6, 2, 6);
+            }
+        }
     }
 }
 
 void PaintComboPopup(QWidget* container) {
     QPainter painter(container);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(Color::MenuStroke(), 1));
+    painter.setPen(QPen(Color::BlendOver(Color::MenuStroke(), Color::MenuSurface()), 1));
     painter.setBrush(Color::MenuSurface());
     painter.drawRoundedRect(QRectF(container->rect()).adjusted(0.5, 0.5, -0.5, -0.5), Radius::Tile,
                             Radius::Tile);
@@ -203,13 +211,13 @@ protected:
             if (auto* button = qobject_cast<QPushButton*>(watched)) {
                 return PaintIconButton(button);
             }
-            if (IsComboPopup(watched)) {
+            if (IsComboPopup(watched) && !IsBigPictureActive()) {
                 PaintComboPopup(static_cast<QWidget*>(watched));
                 return true;
             }
             return false;
         case QEvent::Show:
-            if (IsComboPopup(watched)) {
+            if (IsComboPopup(watched) && !IsBigPictureActive()) {
                 auto* popup = static_cast<QWidget*>(watched);
                 PrepareComboPopup(popup);
                 FitComboPopup(popup);

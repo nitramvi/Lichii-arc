@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstring>
 #include <latch>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -67,6 +68,7 @@ using VideoCore::Surface::DefaultBlockHeight;
 using VideoCore::Surface::DefaultBlockWidth;
 using VideoCore::Surface::IsCopyCompatible;
 using VideoCore::Surface::IsPixelFormatASTC;
+using VideoCore::Surface::IsPixelFormatETC2;
 using VideoCore::Surface::IsViewCompatible;
 using VideoCore::Surface::PixelFormatFromDepthFormat;
 using VideoCore::Surface::PixelFormatFromRenderTargetFormat;
@@ -447,6 +449,9 @@ template <u32 GOB_EXTENT>
         layers = 1;
     } else {
         layers = (std::max)(info.resources.layers, resources.layers + base->layer);
+        if (base->level != 0 && new_info.layer_stride == 0 && layers > 1) {
+            return std::nullopt;
+        }
     }
     return OverlapResult{
         .gpu_addr = overlap.gpu_addr,
@@ -677,6 +682,19 @@ u32 CalculateConvertedSizeBytes(const ImageInfo& info) noexcept {
     }
     return NumBlocksPerLayer(info, TILE_SIZE) * info.resources.layers *
            ConvertedBytesPerBlock(info.format);
+}
+
+bool ConvertedSizeFits(const ImageInfo& info) noexcept {
+    if (info.type == ImageType::Buffer || IsPixelFormatASTC(info.format)) {
+        return true;
+    }
+    u64 texels = 0;
+    for (s32 level = 0; level < info.resources.levels; ++level) {
+        const Extent3D size = AdjustMipSize(info.size, level);
+        texels += u64{size.width} * size.height * size.depth;
+    }
+    return texels * info.resources.layers * ConvertedBytesPerBlock(info.format) <=
+           (std::numeric_limits<u32>::max)();
 }
 
 u32 CalculateLayerStride(const ImageInfo& info) noexcept {
@@ -2295,6 +2313,18 @@ bool IsPaddedWidth(const ImageInfo& info, u32 width) noexcept {
     return IsBlockLinearSizeCompatible(info, narrow, 0, 0, false);
 }
 
+bool IsResizedTarget(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
+    const auto is_plain = [](const ImageInfo& info) {
+        return info.type == ImageType::e2D && info.num_samples == 1 &&
+               info.resources == SubresourceExtent{.levels = 1, .layers = 1};
+    };
+    return is_plain(lhs) && is_plain(rhs) && lhs.format == rhs.format &&
+           lhs.tile_width_spacing == rhs.tile_width_spacing &&
+           lhs.native_tiling == rhs.native_tiling &&
+           lhs.maxwell_gob_layout == rhs.maxwell_gob_layout &&
+           BlockLinearAlignedSize(lhs, 0).width != BlockLinearAlignedSize(rhs, 0).width;
+}
+
 bool IsPaddedSquare(const ImageInfo& info) noexcept {
     return IsPaddedWidth(info, info.size.height);
 }
@@ -2449,6 +2479,19 @@ bool IsSubresource(const ImageInfo& candidate, const ImageBase& image, GPUVAddr 
         .has_value();
 }
 
+RelaxedOptions AliasOptions(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
+    constexpr auto options = RelaxedOptions::Size | RelaxedOptions::Format;
+    // Games resolve a multisampled target themselves through a texture of its samples, which holds
+    // every sample of its pixels.
+    const auto [samples_x, samples_y] = SamplesLog2((std::max)(lhs.num_samples, rhs.num_samples));
+    const Extent3D& texture_size = lhs.num_samples == 1 ? lhs.size : rhs.size;
+    const bool shares_samples =
+        (lhs.num_samples == 1) != (rhs.num_samples == 1) && lhs.type == ImageType::e2D &&
+        lhs.format == rhs.format && GetFormatType(lhs.format) == SurfaceType::ColorTexture &&
+        texture_size.width % (1u << samples_x) == 0 && texture_size.height % (1u << samples_y) == 0;
+    return shares_samples ? options | RelaxedOptions::Samples : options;
+}
+
 bool IsSubCopy(const ImageInfo& candidate, const ImageBase& image, GPUVAddr candidate_addr) {
     const std::optional<SubresourceBase> base = image.TryFindBase(candidate_addr);
     if (!base) {
@@ -2512,6 +2555,125 @@ u32 MapSizeBytes(const ImageBase& image) {
     } else {
         return image.unswizzled_size_bytes;
     }
+}
+
+bool IsDmaBlockLayoutCompatible(const ImageInfo& existing, u32 level,
+                                const Tegra::DMA::ImageOperand& operand) noexcept {
+    if (existing.type != ImageType::e2D || operand.params.depth != 1 ||
+        operand.params.block_size.width != 0 || operand.params.block_size.depth != 0 ||
+        DefaultBlockWidth(existing.format) > 1 || DefaultBlockHeight(existing.format) > 1) {
+        return false;
+    }
+    const u32 bpp = VideoCore::Surface::BytesPerBlock(existing.format);
+    if (bpp == 0 || operand.bytes_per_pixel == 0) {
+        return false;
+    }
+    if (!std::has_single_bit(bpp) && existing.tile_width_spacing != 0) {
+        return false;
+    }
+    const Extent3D level_size = AdjustMipSize(existing.size, level);
+    const u64 existing_gobs_x =
+        std::has_single_bit(bpp)
+            ? u64{NumGobs(MakeLevelInfo(existing), level).width}
+            : Common::DivCeilLog2(u64{level_size.width} * bpp, GOB_SIZE_X_SHIFT);
+    const u64 operand_width_bytes = u64{operand.params.width} * operand.bytes_per_pixel;
+    if (operand_width_bytes == 0 || operand_width_bytes > (std::numeric_limits<u32>::max)()) {
+        return false;
+    }
+    const u64 operand_gobs_x = Common::DivCeilLog2(operand_width_bytes, GOB_SIZE_X_SHIFT);
+    if (existing_gobs_x != operand_gobs_x) {
+        return false;
+    }
+    const Extent3D existing_block = MipBlockSize(existing, level);
+    return existing_block.width == operand.params.block_size.width &&
+           existing_block.height == operand.params.block_size.height &&
+           existing_block.depth == operand.params.block_size.depth;
+}
+
+bool IsDmaImageCopyValid(VideoCore::Surface::PixelFormat format, Extent3D level_size,
+                         const Tegra::DMA::ImageOperand& image_operand,
+                         const Tegra::DMA::ImageCopy& copy_info,
+                         const Tegra::DMA::BufferOperand& buffer_operand,
+                         bool is_upload) noexcept {
+    const u64 bpp = VideoCore::Surface::BytesPerBlock(format);
+    const u64 operand_bpp = image_operand.bytes_per_pixel;
+    if (bpp == 0 || operand_bpp == 0) {
+        return false;
+    }
+    if (VideoCore::Surface::DefaultBlockWidth(format) > 1 ||
+        VideoCore::Surface::DefaultBlockHeight(format) > 1) {
+        return false;
+    }
+    if (is_upload) {
+        if (image_operand.remap != Tegra::DMA::RemapKind::Identity ||
+            VideoCore::Surface::GetFormatType(format) ==
+                VideoCore::Surface::SurfaceType::DepthStencil ||
+            format == VideoCore::Surface::PixelFormat::X8_D24_UNORM) {
+            return false;
+        }
+    } else {
+        if (image_operand.remap == Tegra::DMA::RemapKind::RotateRight1 &&
+            format != VideoCore::Surface::PixelFormat::D24_UNORM_S8_UINT) {
+            return false;
+        }
+        if (image_operand.remap == Tegra::DMA::RemapKind::RotateLeft1 &&
+            format != VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM) {
+            return false;
+        }
+    }
+    const u64 origin_x_bytes = operand_bpp * image_operand.OriginX();
+    const u64 width_bytes = operand_bpp * copy_info.length_x;
+    const u64 buffer_size = u64{buffer_operand.pitch} * buffer_operand.height;
+    if (width_bytes == 0 || copy_info.length_y == 0 || buffer_size == 0 ||
+        buffer_size > (std::numeric_limits<u32>::max)() || origin_x_bytes % bpp != 0 ||
+        width_bytes % bpp != 0 || buffer_operand.pitch % bpp != 0 ||
+        buffer_operand.pitch < width_bytes || copy_info.length_y > buffer_operand.height) {
+        return false;
+    }
+    const u64 right = origin_x_bytes / bpp + width_bytes / bpp;
+    const u64 bottom = u64{image_operand.OriginY()} + copy_info.length_y;
+    return right <= level_size.width && bottom <= level_size.height &&
+           bottom <= image_operand.params.height;
+}
+
+BufferImageCopy MakeDmaBufferImageCopy(VideoCore::Surface::PixelFormat format, u32 level,
+                                       u32 base_layer, const Tegra::DMA::ImageCopy& copy_info,
+                                       const Tegra::DMA::BufferOperand& buffer_operand,
+                                       const Tegra::DMA::ImageOperand& image_operand) noexcept {
+    const u32 buffer_size = static_cast<u32>(u64{buffer_operand.pitch} * buffer_operand.height);
+    const u32 bpp = VideoCore::Surface::BytesPerBlock(format);
+    const auto convert = [old_bpp = u64{image_operand.bytes_per_pixel}, bpp](u32 value) {
+        return static_cast<u32>((old_bpp * value) / bpp);
+    };
+    const u32 base_x = convert(image_operand.OriginX());
+    const u32 base_y = image_operand.OriginY();
+    const u32 length_x = convert(copy_info.length_x);
+    const u32 length_y = copy_info.length_y;
+
+    return BufferImageCopy{
+        .buffer_offset = 0,
+        .buffer_size = buffer_size,
+        .buffer_row_length = buffer_operand.pitch / bpp,
+        .buffer_image_height = buffer_operand.height,
+        .image_subresource =
+            {
+                .base_level = static_cast<s32>(level),
+                .base_layer = static_cast<s32>(base_layer),
+                .num_layers = 1,
+            },
+        .image_offset =
+            {
+                .x = static_cast<s32>(base_x),
+                .y = static_cast<s32>(base_y),
+                .z = 0,
+            },
+        .image_extent =
+            {
+                .width = length_x,
+                .height = length_y,
+                .depth = 1,
+            },
+    };
 }
 
 static_assert(CalculateLevelSize(LevelInfo{{1920, 1080, 1}, {0, 2, 0}, {1, 1}, 2, 0, 1}, 0) ==

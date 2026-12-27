@@ -22,6 +22,8 @@ struct Bindings {
     /// lichii-arc: graphics pipeline libraries (EDEN_NX2_GPL) use set index = stage index, so set
     /// 1 is a stage's own: their large texture arrays stay in the stage's set.
     bool no_separate_texture_arrays{};
+
+    bool operator==(const Bindings&) const = default;
 };
 
 } // namespace Shader::Backend

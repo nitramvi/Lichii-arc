@@ -74,6 +74,8 @@ enum class ImageFlagBits : u32 {
     /// has nowhere else to put it): its layers are uploaded as they are written like the sparse
     /// ones, where a full upload of it is over a gigabyte.
     StreamedLayers = 1 << 28,
+    /// Some refused_layers are due: the next refresh uploads them, unless the GPU writes first.
+    RefusedLayersDue = 1 << 29,
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
 
@@ -140,11 +142,22 @@ struct ImageBase {
     /// Large layered images uploaded by layer: one bit per layer written since the last upload
     /// while CpuModified. Empty while CpuModified means the whole image.
     std::vector<u64> dirty_layers;
+    /// SparseLayers images: written layers that got no device memory, or whose upload failed
+    /// (RetryRefusedLayers), one bit each. Cleared by a GPU write, which they must not be
+    /// uploaded over.
+    std::vector<u64> refused_layers;
     /// SparseTiles images: the guest byte ranges (offset, size) written since the last upload while
     /// CpuModified. Empty while CpuModified means all of it that can hold data.
     std::vector<std::pair<u64, u64>> dirty_ranges;
+    /// Layers / guest byte ranges replaced by guest CPU writes while gpu_written remained true
+    /// (UploadsByLayer / SparseTiles). Survive RefreshContents because host uploads read guest
+    /// memory without rewriting it; cleared on MarkModification or when gpu_written is cleared.
+    std::vector<u64> cpu_replaced_layers;
+    std::vector<std::pair<u64, u64>> cpu_replaced_ranges;
     u64 scale_tick = 0;
     bool has_scaled = false;
+    /// Its scaled copy got no memory: the image stays at its own size and never asks again.
+    bool scale_refused = false;
 
     /// The channel and GPU address space whose page table RegisterImage put the image in.
     size_t channel = 0;
@@ -175,7 +188,13 @@ struct ImageBase {
     bool lichii_content_hashed = false;
     /// lichii-arc (LICHII_ASTC_DEFER): frame its decode was first pushed back, ~0 when not waiting.
     u64 lichii_defer_since = ~0ULL;
-    /// frame_tick + 1 of the first frame a render pass other than a clear wrote it, or 0.
+    /// The cache's modification counter when the buffer cache's buffer last held all the image
+    /// did (PrepareComputeStorageWrite, SyncComputeStorageWrite, NoteBufferReplaced). While the
+    /// image has no newer modification_tick, the buffer's bytes are the same or newer: writes that
+    /// only reach the buffer don't tell the image.
+    u64 buffer_tick = 0;
+    /// frame_tick + 1 of the first frame a render pass other than a clear wrote it since the guest
+    /// last did, or 0.
     u64 first_written_frame = 0;
     bool xenoblade_gob_view = false;
     /// The GPU wrote this image (MarkModification). Unlike GpuModified, a flush back to guest

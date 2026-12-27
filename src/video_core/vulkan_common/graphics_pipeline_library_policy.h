@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/common_types.h"
+#include "video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
 
@@ -16,6 +17,20 @@ constexpr bool CanUseGraphicsPipelineLibraries(bool feature, bool fast_linking, 
                                                bool independent_interpolation) {
     return feature && fast_linking && max_sets >= GraphicsPipelineLibraryDescriptorSetCount &&
            independent_interpolation;
+}
+
+/// Upstream's own graphics pipeline library path (not used by lichii-arc, which keeps its own
+/// EDEN_NX2_GPL libraries; see Device::IsExtGraphicsPipelineLibraryEnabled).
+constexpr bool CanUseFastLinkedGraphicsPipelineLibrary(bool gpl_ext, bool pl_ext, bool feature,
+                                                       bool fast_linking,
+                                                       bool independent_interpolation,
+                                                       VkDriverId driver_id) noexcept {
+    if (!gpl_ext || !pl_ext || !feature || !fast_linking || !independent_interpolation) {
+        return false;
+    }
+    return driver_id == VK_DRIVER_ID_NVIDIA_PROPRIETARY ||
+           driver_id == VK_DRIVER_ID_MESA_RADV ||
+           driver_id == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA;
 }
 
 } // namespace Vulkan
