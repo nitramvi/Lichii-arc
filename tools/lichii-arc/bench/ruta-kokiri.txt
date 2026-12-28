@@ -1,19 +1,12 @@
 # Recorrido de Kokiri igual al banco de HeyListen (slot_05, Link de nino quieto en Kokiri).
-# Titulo y lista: A cada 2 s hasta que carga la partida mas reciente (calibrar cuantas).
+# Titulo y lista (calibrado 28/12, build-188): 3 A = titulo -> "Cargar" -> partida -> "Cargar".
 marca                       # 1: titulo
 toca A
-espera 1.5
+espera 4
 toca A
-espera 1.5
+espera 4
 toca A
-espera 1.5
-toca A
-espera 1.5
-toca A
-espera 1.5
-toca A
-espera 1.5
-espera 25                   # carga (calibrar)
+espera 11                   # carga de slot_05 (~575 cuadros del TAS)
 marca                       # 2: t=0, Link se puede mover
 espera 9.5
 marca                       # 3: t=10

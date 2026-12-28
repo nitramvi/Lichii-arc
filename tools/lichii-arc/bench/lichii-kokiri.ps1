@@ -107,24 +107,38 @@ $inicio = Get-Date
 $env:LICHII_DIAG = '1'
 $env:LICHII_TAS_AUTOSTART = "$EsperaInicio"
 $env:PRUEBA_JUEGO = $Juego
-Start-Process -FilePath (Join-Path $Lichii 'PRUEBA.bat') -WorkingDirectory $Lichii -WindowStyle Minimized
+$lanzador = Join-Path $Lichii 'PRUEBA-banco.bat'
+if (-not (Test-Path $lanzador)) { $lanzador = Join-Path $Lichii 'PRUEBA.bat' }
+Start-Process -FilePath $lanzador -WorkingDirectory $Lichii -WindowStyle Minimized
 
 # Esperar el arranque (puede incluir el precompilado) hasta que el TAS empiece.
 $proc = $null
 $limite = $inicio.AddMinutes($TopeArranqueMin)
 while ((Get-Date) -lt $limite) {
     Start-Sleep 2
-    if (-not $proc) { $proc = Get-Process lichii-prueba -ErrorAction SilentlyContinue | Select-Object -First 1 }
-    if ($proc -and $proc.HasExited) { throw 'Lichii se cerro antes de empezar la ruta (ver el log).' }
-    if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'TAS autostart: playing' -Quiet)) { break }
+    # Lichii cambia de proceso al arrancar: tomar siempre el lichii-prueba vivo mas nuevo.
+    $vivo = Get-Process lichii-prueba -ErrorAction SilentlyContinue | Sort-Object StartTime -Descending | Select-Object -First 1
+    if ($vivo) { $proc = $vivo }
+    elseif ($proc -and ((Get-Date) - $inicio).TotalSeconds -gt 60) { throw 'Lichii se cerro antes de empezar la ruta (ver el log).' }
+    # Solo vale el log de esta corrida (el anterior ya tiene la linea del TAS).
+    if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -gt $inicio -and
+        (Select-String -Path $log -Pattern 'TAS autostart: playing' -Quiet)) { break }
 }
 if ((Get-Date) -ge $limite) { throw "Sin primer cuadro tras $TopeArranqueMin min." }
 $tasStart = Get-Date
 Write-Host ("Ruta empezada a los {0:N0} s del arranque" -f ($tasStart - $inicio).TotalSeconds)
 # Memoria del proceso cada 5 s mientras corre la ruta (segundos desde que empezo, GB).
 $mem = New-Object System.Collections.Generic.List[object]
-$fin = $tasStart.AddSeconds($segundos + $Minutos * 60)
-while ((Get-Date) -lt $fin -and -not $proc.HasExited) {
+# El TAS avanza un paso por cuadro presentado: a menos fps la ruta dura mas que $segundos.
+# Esperar la ultima marca en el log (tope: 8 veces la ruta) y recien ahi correr -Minutos.
+$marcasRuta = @(Get-Content $Ruta | Where-Object { ($_ -replace '#.*$', '').Trim() -eq 'marca' }).Count
+$tope = $tasStart.AddSeconds(8 * $segundos + 60)
+$fin = $null
+while (-not $proc.HasExited -and ($fin -eq $null -or (Get-Date) -lt $fin)) {
+    if ($fin -eq $null) {
+        $hechas = @(Select-String -Path $log -Pattern 'LICHII_MARK \d+ requested').Count
+        if ($hechas -ge $marcasRuta -or (Get-Date) -gt $tope) { $fin = (Get-Date).AddSeconds($Minutos * 60) }
+    }
     $proc.Refresh()
     $mem.Add([pscustomobject]@{ t = ((Get-Date) - $tasStart).TotalSeconds; priv = $proc.PrivateMemorySize64 / 1GB; ws = $proc.WorkingSet64 / 1GB })
     Start-Sleep 5
@@ -135,6 +149,8 @@ if ($proc -and -not $proc.HasExited) {
     $proc.CloseMainWindow() | Out-Null
     if (-not $proc.WaitForExit(60000)) { $proc.Kill() }
 }
+# Antes de devolver la partida, que no quede ningun Lichii abierto.
+Get-Process lichii-prueba -ErrorAction SilentlyContinue | ForEach-Object { if (-not $_.WaitForExit(15000)) { $_.Kill() } }
 [W.P]::SetThreadExecutionState([uint32]'0x80000000') | Out-Null
 Devolver-Partida
 
@@ -158,7 +174,9 @@ $stut = @(Select-String -Path $logOut -Pattern 'Nx2StutterSummary .*over33=(\d+)
 $hitches = @(Select-String -Path $logOut -Pattern 'LICHII_HITCH' | ForEach-Object { [pscustomobject]@{ t = (& $t $_.Line); line = $_.Line } })
 function Num($v) { $d = 0.0; if ([double]::TryParse("$v", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $d } else { $null } }
 $res = New-Object System.Collections.Generic.List[string]
-$res.Add("build: " + ((Select-String -Path $logOut -Pattern 'build-\d+-[0-9a-f]+' | Select-Object -First 1).Matches.Value))
+$ver = Join-Path $Lichii 'lichii-prueba.version'
+$res.Add("build: " + ((Select-String -Path $logOut -Pattern 'build-\d+\S*' | Select-Object -First 1).Matches.Value) +
+    $(if (Test-Path $ver) { " (lichii-prueba.version: $((Get-Content $ver -TotalCount 1).Trim()))" } else { '' }))
 $bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
 $res.Add(("energia: {0}, bateria {1} %" -f ($(if ($bat.BatteryStatus -eq 2) { 'enchufada' } else { 'bateria' })), $bat.EstimatedChargeRemaining))
 $res.Add("power_mode: " + ((Select-String -Path $logOut -Pattern 'power_mode=\S+' | Select-Object -First 1).Matches.Value))
