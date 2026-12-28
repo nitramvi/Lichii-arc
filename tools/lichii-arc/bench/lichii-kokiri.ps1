@@ -104,7 +104,7 @@ Start-Process -FilePath (Join-Path $Lichii 'PRUEBA.bat') -WorkingDirectory $Lich
 $proc = $null
 $limite = $inicio.AddMinutes($TopeArranqueMin)
 while ((Get-Date) -lt $limite) {
-    Start-Sleep 10
+    Start-Sleep 2
     if (-not $proc) { $proc = Get-Process lichii-prueba -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if ($proc -and $proc.HasExited) { throw 'Lichii se cerro antes de empezar la ruta (ver el log).' }
     if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'TAS autostart: playing' -Quiet)) { break }
@@ -112,7 +112,14 @@ while ((Get-Date) -lt $limite) {
 if ((Get-Date) -ge $limite) { throw "Sin primer cuadro tras $TopeArranqueMin min." }
 $tasStart = Get-Date
 Write-Host ("Ruta empezada a los {0:N0} s del arranque" -f ($tasStart - $inicio).TotalSeconds)
-Start-Sleep -Seconds ([int]($segundos + $Minutos * 60))
+# Memoria del proceso cada 5 s mientras corre la ruta (segundos desde que empezo, GB).
+$mem = New-Object System.Collections.Generic.List[object]
+$fin = $tasStart.AddSeconds($segundos + $Minutos * 60)
+while ((Get-Date) -lt $fin -and -not $proc.HasExited) {
+    $proc.Refresh()
+    $mem.Add([pscustomobject]@{ t = ((Get-Date) - $tasStart).TotalSeconds; priv = $proc.PrivateMemorySize64 / 1GB; ws = $proc.WorkingSet64 / 1GB })
+    Start-Sleep 5
+}
 
 # Cerrar como una persona (la ventana), y a la fuerza si no cierra en 60 s.
 if ($proc -and -not $proc.HasExited) {
@@ -129,14 +136,35 @@ if (Test-Path $shots) {
     Get-ChildItem $shots -Filter 'lichii_mark_*' | Where-Object { $_.LastWriteTime -ge $inicio } | Move-Item -Destination $out
 }
 
-# Resumen: fps y tirones de las ventanas del log despues de empezar la ruta.
-$fps = Select-String -Path (Join-Path $out 'eden_log.txt') -Pattern 'LICHII_POWER .*fps=([0-9.]+)' | ForEach-Object { [double]$_.Matches[0].Groups[1].Value }
-$sum = Select-String -Path (Join-Path $out 'eden_log.txt') -Pattern 'Nx2StutterSummary .*over33=(\d+) over100=(\d+)'
-$o33 = ($sum | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Sum).Sum
-$o100 = ($sum | ForEach-Object { [int]$_.Matches[0].Groups[2].Value } | Measure-Object -Sum).Sum
-$hitch = (Select-String -Path (Join-Path $out 'eden_log.txt') -Pattern 'LICHII_HITCH').Count
-$r = "ventanas={0} fps_prom={1:N1} fps_min={2:N1} cuadros>33ms={3} >100ms={4} LICHII_HITCH={5}" -f `
-    $fps.Count, ($fps | Measure-Object -Average).Average, ($fps | Measure-Object -Minimum).Minimum, $o33, $o100, $hitch
-Set-Content (Join-Path $out 'resumen.txt') $r
-Write-Host $r
+# Resumen por tramo entre marcas (LICHII_MARK): ventanas de LICHII_POWER / LICHII_GPU /
+# Nx2StutterSummary cuyo final cae en el tramo. Tiempos del log en segundos desde el arranque.
+$logOut = Join-Path $out 'eden_log.txt'
+$t = { param($line) if ($line -match '^\[\s*(\d+)\.(\d+)\]') { [double]"$($Matches[1]).$($Matches[2])" } else { $null } }
+$tasLog = (Select-String -Path $logOut -Pattern 'TAS autostart: playing' | Select-Object -First 1)
+$tas0 = if ($tasLog) { & $t $tasLog.Line } else { 0 }
+$marks = @(Select-String -Path $logOut -Pattern 'LICHII_MARK (\d+) requested' | ForEach-Object { [pscustomobject]@{ n = [int]$_.Matches[0].Groups[1].Value; t = (& $t $_.Line) } })
+$power = @(Select-String -Path $logOut -Pattern 'LICHII_POWER .*fps=([0-9.]+).*gpu_mhz=(\S+) gpu_w=(\S+).*battery_w=(\S+)' | ForEach-Object { $g = $_.Matches[0].Groups; [pscustomobject]@{ t = (& $t $_.Line); fps = [double]$g[1].Value; mhz = $g[2].Value; gw = $g[3].Value; bw = $g[4].Value } })
+$gpu = @(Select-String -Path $logOut -Pattern 'LICHII_GPU .*gpu_ms=avg:([0-9.]+),max:([0-9.]+)' | ForEach-Object { [pscustomobject]@{ t = (& $t $_.Line); avg = [double]$_.Matches[0].Groups[1].Value; max = [double]$_.Matches[0].Groups[2].Value } })
+$stut = @(Select-String -Path $logOut -Pattern 'Nx2StutterSummary .*over33=(\d+) over100=(\d+)' | ForEach-Object { [pscustomobject]@{ t = (& $t $_.Line); o33 = [int]$_.Matches[0].Groups[1].Value; o100 = [int]$_.Matches[0].Groups[2].Value } })
+$hitches = @(Select-String -Path $logOut -Pattern 'LICHII_HITCH' | ForEach-Object { [pscustomobject]@{ t = (& $t $_.Line); line = $_.Line } })
+function Num($v) { $d = 0.0; if ([double]::TryParse("$v", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $d } else { $null } }
+$res = New-Object System.Collections.Generic.List[string]
+$res.Add("build: " + ((Select-String -Path $logOut -Pattern 'build-\d+-[0-9a-f]+' | Select-Object -First 1).Matches.Value))
+$res.Add("power_mode: " + ((Select-String -Path $logOut -Pattern 'power_mode=\S+' | Select-Object -First 1).Matches.Value))
+for ($i = 0; $i + 1 -lt $marks.Count; $i++) {
+    $a = $marks[$i].t; $b = $marks[$i + 1].t
+    $in = { param($x) $x.t -gt $a -and $x.t -le $b }
+    $p = @($power | Where-Object { & $in $_ }); $g = @($gpu | Where-Object { & $in $_ }); $s = @($stut | Where-Object { & $in $_ })
+    $m = @($mem | Where-Object { $_.t -gt ($a - $tas0) -and $_.t -le ($b - $tas0) })
+    $avg = { param($xs) $v = @($xs | ForEach-Object { Num $_ } | Where-Object { $_ -ne $null }); if ($v.Count) { '{0:N1}' -f ($v | Measure-Object -Average).Average } else { 'n/a' } }
+    $res.Add(("marca {0}->{1} ({2:N0} s): fps={3} fps_min={4} gpu_ms={5} gpu_ms_max={6} >33ms={7} >100ms={8} hitch={9} gpu_mhz={10} gpu_w={11} bateria_w={12} privada_gb={13} ws_gb={14}" -f `
+        $marks[$i].n, $marks[$i + 1].n, ($b - $a), (& $avg $p.fps), ('{0:N1}' -f ($p.fps | Measure-Object -Minimum).Minimum),
+        (& $avg $g.avg), ('{0:N1}' -f ($g.max | Measure-Object -Maximum).Maximum),
+        ($s.o33 | Measure-Object -Sum).Sum, ($s.o100 | Measure-Object -Sum).Sum, @($hitches | Where-Object { & $in $_ }).Count,
+        (& $avg $p.mhz), (& $avg $p.gw), (& $avg $p.bw), (& $avg $m.priv), (& $avg $m.ws)))
+}
+$mem | Export-Csv -NoTypeInformation (Join-Path $out 'memoria.csv')
+$hitches | ForEach-Object { $_.line } | Set-Content (Join-Path $out 'tirones.txt')
+Set-Content (Join-Path $out 'resumen.txt') $res
+$res | ForEach-Object { Write-Host $_ }
 Write-Host "Todo en $out"
