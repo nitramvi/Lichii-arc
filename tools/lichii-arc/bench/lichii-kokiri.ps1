@@ -24,7 +24,8 @@ param(
     [string]$Partida = '',
     [string]$TituloId = '0400486024DEC000',
     # Con -Slot slot_05 se copian solo ese slot, account.sav y option.sav (queda como unica partida).
-    [string]$Slot = ''
+    [string]$Slot = '',
+    [int]$TopeTempC = 90
 )
 $ErrorActionPreference = 'Stop'
 
@@ -138,6 +139,12 @@ while (-not $proc.HasExited -and ($fin -eq $null -or (Get-Date) -lt $fin)) {
     if ($fin -eq $null) {
         $hechas = @(Select-String -Path $log -Pattern 'LICHII_MARK \d+ requested').Count
         if ($hechas -ge $marcasRuta -or (Get-Date) -gt $tope) { $fin = (Get-Date).AddSeconds($Minutos * 60) }
+    }
+    # Parar si se calienta de mas (regla de Pedro 28/12): ultima temperatura del log.
+    $calor = Select-String -Path $log -Pattern 'thermal_zone_max_c=(\d+)' | Select-Object -Last 1
+    if ($calor -and [int]$calor.Matches[0].Groups[1].Value -ge $TopeTempC) {
+        Write-Warning "Temperatura $($calor.Matches[0].Groups[1].Value) C: corto la corrida."
+        break
     }
     $proc.Refresh()
     $mem.Add([pscustomobject]@{ t = ((Get-Date) - $tasStart).TotalSeconds; priv = $proc.PrivateMemorySize64 / 1GB; ws = $proc.WorkingSet64 / 1GB })
