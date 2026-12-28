@@ -18,7 +18,11 @@ param(
     [int]$EsperaInicio = 20,
     [double]$Hz = 60,
     [string]$Lichii = 'C:\Lichii-dev',
-    [int]$TopeArranqueMin = 90
+    [int]$TopeArranqueMin = 90,
+    # Carpeta con los archivos de una partida para usar en este banco (copia; la original no se toca).
+    # La partida que ya tenga Lichii para ese juego se aparta y se devuelve al terminar.
+    [string]$Partida = '',
+    [string]$TituloId = '0400486024DEC000'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -64,6 +68,30 @@ Write-Host ("Ruta: {0} pasos, ~{1:N0} s" -f $frame, $segundos)
 Add-Type -Namespace W -Name P -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
 [W.P]::SetThreadExecutionState([uint32]'0x80000003') | Out-Null
 
+$saveDir = $null
+$aparte = $null
+if ($Partida -ne '') {
+    $saveRoot = Join-Path $Lichii 'user\nand\user\save'
+    $saveDir = Get-ChildItem $saveRoot -Recurse -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -eq $TituloId } | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $saveDir) { throw "No encuentro la carpeta de partidas de $TituloId bajo $saveRoot (abrir el juego una vez en Lichii)." }
+    $aparte = Join-Path $env:USERPROFILE ("Desktop\ns2\claude-trazas\lichii\partida-de-lichii-{0:yyyyMMdd-HHmmss}" -f (Get-Date))
+    Copy-Item $saveDir $aparte -Recurse
+    Remove-Item (Join-Path $saveDir '*') -Recurse -Force
+    Copy-Item (Join-Path $Partida '*') $saveDir -Recurse
+    Write-Host "Partida de Lichii apartada en $aparte; usando la copia de $Partida"
+}
+function Devolver-Partida {
+    if ($script:aparte -and (Test-Path $script:aparte)) {
+        Remove-Item (Join-Path $script:saveDir '*') -Recurse -Force
+        Copy-Item (Join-Path $script:aparte '*') $script:saveDir -Recurse
+        Remove-Item $script:aparte -Recurse -Force
+        Write-Host 'Partida original de Lichii devuelta.'
+        $script:aparte = $null
+    }
+}
+trap { Devolver-Partida; break }
+
 $log = Join-Path $Lichii 'user\log\eden_log.txt'
 $shots = Join-Path $Lichii 'user\screenshots'
 $inicio = Get-Date
@@ -92,6 +120,7 @@ if ($proc -and -not $proc.HasExited) {
     if (-not $proc.WaitForExit(60000)) { $proc.Kill() }
 }
 [W.P]::SetThreadExecutionState([uint32]'0x80000000') | Out-Null
+Devolver-Partida
 
 $out = Join-Path $env:USERPROFILE ("Desktop\ns2\claude-trazas\lichii\{0:yyyy-MM-dd_HH-mm}" -f $inicio)
 New-Item -ItemType Directory -Force $out | Out-Null
