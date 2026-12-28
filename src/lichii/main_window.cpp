@@ -5616,6 +5616,26 @@ bool MainWindow::ConfirmShutdownGame() {
 void MainWindow::OnLoadComplete() {
     loading_screen->OnLoadComplete();
 
+    // lichii-arc: LICHII_TAS_AUTOSTART=<seconds> plays the TAS scripts (user\tas\script0-1.txt)
+    // that many seconds after the game's first frame, for bench runs with nobody at the
+    // controller. The script can press L3+R3 for LICHII_DIAG marks and screenshots.
+    if (const char* autostart = std::getenv("LICHII_TAS_AUTOSTART");
+        autostart != nullptr && autostart[0] != '\0') {
+        const int seconds = std::max(0, std::atoi(autostart));
+        Settings::values.tas_enable.SetValue(true);
+        LOG_INFO(Frontend, "TAS autostart in {} s", seconds);
+        QTimer::singleShot(seconds * 1000, this, [this] {
+            if (!emulation_running) {
+                return;
+            }
+            const auto [state, frame, lengths] = input_subsystem->GetTas()->GetStatus();
+            if (state == InputCommon::TasInput::TasState::Stopped) {
+                LOG_INFO(Frontend, "TAS autostart: playing {} frames", lengths[0]);
+                OnTasStartStop();
+            }
+        });
+    }
+
     if (RunningUnderGamescope()) {
         return;
     }

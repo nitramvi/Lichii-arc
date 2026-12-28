@@ -1,0 +1,20 @@
+# Calibrar: una captura antes y despues de cada boton, para ver donde queda cada uno.
+# Desde el titulo de Ocarina (Switch 2) hasta la partida. Ajustar con lo que muestren las capturas.
+marca
+espera 5
+toca A          # titulo -> menu
+espera 4
+marca
+toca A          # primera opcion (continuar / elegir archivo)
+espera 4
+marca
+toca A          # archivo seleccionado
+espera 4
+marca
+toca A          # confirmar
+espera 25       # carga de la partida
+marca
+mantener 6 - 0 32767   # caminar adelante 6 s
+marca
+espera 5
+marca
