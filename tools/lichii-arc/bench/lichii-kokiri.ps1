@@ -22,7 +22,9 @@ param(
     # Carpeta con los archivos de una partida para usar en este banco (copia; la original no se toca).
     # La partida que ya tenga Lichii para ese juego se aparta y se devuelve al terminar.
     [string]$Partida = '',
-    [string]$TituloId = '0400486024DEC000'
+    [string]$TituloId = '0400486024DEC000',
+    # Con -Slot slot_05 se copian solo ese slot, account.sav y option.sav (queda como unica partida).
+    [string]$Slot = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -78,7 +80,14 @@ if ($Partida -ne '') {
     $aparte = Join-Path $env:USERPROFILE ("Desktop\ns2\claude-trazas\lichii\partida-de-lichii-{0:yyyyMMdd-HHmmss}" -f (Get-Date))
     Copy-Item $saveDir $aparte -Recurse
     Remove-Item (Join-Path $saveDir '*') -Recurse -Force
-    Copy-Item (Join-Path $Partida '*') $saveDir -Recurse
+    if ($Slot -ne '') {
+        foreach ($f in @('account.sav', 'option.sav', $Slot)) {
+            $src = Join-Path $Partida $f
+            if (Test-Path $src) { Copy-Item $src $saveDir -Recurse } else { Write-Warning "No esta $src" }
+        }
+    } else {
+        Copy-Item (Join-Path $Partida '*') $saveDir -Recurse
+    }
     Write-Host "Partida de Lichii apartada en $aparte; usando la copia de $Partida"
 }
 function Devolver-Partida {
