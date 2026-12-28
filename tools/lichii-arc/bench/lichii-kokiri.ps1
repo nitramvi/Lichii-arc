@@ -159,6 +159,8 @@ $hitches = @(Select-String -Path $logOut -Pattern 'LICHII_HITCH' | ForEach-Objec
 function Num($v) { $d = 0.0; if ([double]::TryParse("$v", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $d } else { $null } }
 $res = New-Object System.Collections.Generic.List[string]
 $res.Add("build: " + ((Select-String -Path $logOut -Pattern 'build-\d+-[0-9a-f]+' | Select-Object -First 1).Matches.Value))
+$bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+$res.Add(("energia: {0}, bateria {1} %" -f ($(if ($bat.BatteryStatus -eq 2) { 'enchufada' } else { 'bateria' })), $bat.EstimatedChargeRemaining))
 $res.Add("power_mode: " + ((Select-String -Path $logOut -Pattern 'power_mode=\S+' | Select-Object -First 1).Matches.Value))
 for ($i = 0; $i + 1 -lt $marks.Count; $i++) {
     $a = $marks[$i].t; $b = $marks[$i + 1].t
