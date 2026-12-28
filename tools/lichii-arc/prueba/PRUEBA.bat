@@ -55,7 +55,9 @@ REM --- 3) Lanzar Lichii sin abrir ningun juego (17/12): se elige el juego en la
 REM    Para abrir uno directo, ponele la ruta en PRUEBA_JUEGO, ej.: set "PRUEBA_JUEGO=C:\Juegos\oot.nup"
 echo Abriendo %PRUEBA_EXE% con la configuracion de prueba (elegi el juego en la lista)
 if defined PRUEBA_JUEGO (
-  start "" "%~dp0%PRUEBA_EXE%" "%PRUEBA_JUEGO%"
+  REM Con un juego en la linea, Lichii abre en ventana salvo que se le pase -f: en pantalla completa
+  REM como lo juega Pedro (PRUEBA_VENTANA=1 para ventana).
+  if defined PRUEBA_VENTANA (start "" "%~dp0%PRUEBA_EXE%" "%PRUEBA_JUEGO%") else (start "" "%~dp0%PRUEBA_EXE%" -f "%PRUEBA_JUEGO%")
 ) else (
   start "" "%~dp0%PRUEBA_EXE%"
 )
