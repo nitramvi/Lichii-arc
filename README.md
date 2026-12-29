@@ -30,7 +30,7 @@
 > This is an independent fork, **not** an official Lichii, Eden or yuzu release, and not affiliated with Nintendo or Intel. Games, keys and firmware are **not** included: only use games and system files you dumped yourself.
 
 > [!NOTE]
-> **Taking a break (December 2026).** Work paused on 15/12/2026 at build-169; the last build measured on hardware is build-167/168. Issues and pull requests are still welcome, answers may just be slow.
+> **Status (December 2026):** active again. The fork follows Lichii's `nx2` branch; the numbers in "Where it stands today" are from build 188.
 
 ## Why this exists
 
@@ -39,7 +39,7 @@ I play on an **MSI Claw 8 AI+**: a Windows handheld with an Intel Core Ultra 7 2
 The emulator's developers mostly test on NVIDIA, which is fair, so I started measuring on the Claw itself and fixing what the traces showed, one build at a time. Three rules, in this order:
 
 1. **It has to look like the console, or better.** Options that lower quality are only for saving battery.
-2. **No shader stutter**, not even the first time you walk into a new area. "Play it twice" is not a fix.
+2. **No shader stutter**, not even the first time you walk into a new area. "Play it twice" is not a fix. This is the goal, and it is not fully met yet: see [where it stands today](#where-it-stands-today-build-188).
 3. **Then speed.**
 
 If you have an Intel GPU and Lichii feels rough, this is for you.
@@ -52,11 +52,29 @@ If you have an Intel GPU and Lichii feels rough, this is for you.
 
 ## Results on the MSI Claw 8 AI+ (Arc 140V)
 
+### Where it stands today (build 188)
+
+*Ocarina of Time* (Switch 2), `consola` preset, scene at 1440x810, no frame generation, MSI Center in AI mode, measured on 28 and 29 December 2026:
+
+| Test | Result |
+|---|---|
+| Kokiri Forest, on battery | **26 fps** moving the camera, **24–26 fps** walking, with 4–6 frames over 100 ms while walking |
+| Kokiri Forest, plugged in, 10 minutes straight | **18–20 fps**, held back by the power limit; 6 frames over 100 ms |
+| Entering an area for the first time | freezes of **2.5 to 5 s** while new shaders compile |
+| Entering it again | worst frame between 0.2 and 0.8 s |
+| Memory, power and heat | 12–16 GB; about 28.5 W for the whole system on battery; up to 89–91 °C while loading, 79 °C playing |
+
+So it is playable, but it is not a locked 30 fps. MSI's strongest mode, plugged in, runs faster but goes past 90 °C on this handheld, so I don't recommend it.
+
+### Before and after (builds 162–177)
+
+These are earlier sessions, on battery with Windows on "best performance", so don't compare them directly with the table above.
+
 <p align="center">
-  <img src="docs/arc/results.svg" alt="Before and after on the MSI Claw 8 AI+: Kokiri Forest 22–24 fps to 27.5 fps; loading 90 s to 12 s; longest shader freeze 20.6 s to a wait capped at 50 ms; the game's upscale pass 5.01 ms to 3.71 ms; closing ~20 s hang to ~10 s clean; GPU submits per frame 60 to 44" width="100%">
+  <img src="docs/arc/results.svg" alt="Before and after on the MSI Claw 8 AI+: Kokiri Forest 22–24 fps to 27.5 fps; loading 90 s to 12 s; longest wait on held draws 20.6 s to a wait capped at 50 ms; the game's upscale pass 5.01 ms to 3.71 ms; closing ~20 s hang to ~10 s clean; GPU submits per frame 60 to 44" width="100%">
 </p>
 
-The game caps itself at 30 fps. With a warm cache, Kokiri Forest has held a locked 30 fps for minutes at a time (GPU 25–28 ms), dipping to 24–28 fps in heavier spots. *Breath of the Wild* (Switch 1) also plays very smoothly from an empty cache: two short hitches (0.63 s and 0.23 s) in a whole session, against light stutter on Eden v0.2.1 and some on Eden Nightly.
+The game caps itself at 30 fps. *Breath of the Wild* (Switch 1) also plays very smoothly from an empty cache: two short hitches (0.63 s and 0.23 s) in a whole session, against light stutter on Eden v0.2.1 and some on Eden Nightly.
 
 <details>
 <summary><b>The full table, with how each number was taken</b></summary>
@@ -78,7 +96,7 @@ All numbers are from real play sessions on the Claw, Ocarina of Time in Kokiri F
 
 ## What Lichii-arc changes
 
-In short: shaders stop freezing the game, the GPU does less wasted work per frame, the picture stays as good as the console, and Windows stops getting in the way. Most changes sit behind `LICHII_*` / `EDEN_NX2_*` environment variables, so any of them can be switched off on its own.
+In short: shaders freeze the game far less, the GPU does less wasted work per frame, the picture stays as good as the console, and Windows stops getting in the way. Most changes sit behind `LICHII_*` / `EDEN_NX2_*` environment variables, so any of them can be switched off on its own.
 
 <details>
 <summary><b>Every change, grouped</b></summary>
@@ -115,7 +133,7 @@ The full log of every change, with what was measured and why, is in the release 
 4. Optional: [`tools/lichii-arc/claw/config/`](tools/lichii-arc/claw/config) has the Claw's settings (`qt-config.ini`, and the Ocarina of Time per-game profile). Copy them to `user\config\` and **change the paths inside** to your own folders.
 5. Run **`PRUEBA.bat`**. Every time it opens it checks the release and downloads a newer `lichii-prueba.exe` and `PRUEBA-vars.bat` if there is one.
 
-The first launch prepares all the game's shaders and can take a long time (tens of minutes for Ocarina of Time on an Arc 140V). Later launches load in about 12 s.
+The first launch prepares all the game's shaders and takes a long time: about 45 minutes for Ocarina of Time on an Arc 140V, so do it plugged in. Later launches load in about 12 s.
 
 For Switch 1 games use `PRUEBA-switch1.bat` (downloaded by `PRUEBA-vars.bat`), or `PRUEBA-botw.bat` / `PRUEBA-totk.bat` from `tools/lichii-arc/claw/`.
 
@@ -125,7 +143,7 @@ Set `LICHII_OOT_PRESET` before `PRUEBA.bat` runs (or edit `PRUEBA-vars.bat`):
 
 | Preset | Rendering | Use |
 |---|---|---|
-| `consola` (default) | The game's own scaling, as on the Switch 2 | Best balance; the reference for all the numbers above |
+| `consola` (default) | The game's own scaling, as on the Switch 2 | Best balance; the reference for the Ocarina of Time numbers above |
 | `calidad` | FSR 4: 1440x810 → 1080p | Nicest image, ~24–27 fps on battery |
 | `xess` | XeSS: 1440x810 → 1080p | Compare speed with FSR 4 |
 | `ahorro` | FSR 4: 960x540 → 1600x900, low-power mode | Only to save battery for a while; lowers image quality |
@@ -168,6 +186,6 @@ GPL-3.0-or-later, like Lichii. See [LICENSE.txt](LICENSE.txt) and [LICENSES/](LI
 
 Lichii-arc nació porque en la **MSI Claw 8 AI+ (Arc 140V)** Lichii andaba, pero no se podía jugar tranquilo: congelones de hasta 20 s cada vez que se compilaban shaders, el agua de Kokiri negra, 90 s de carga en cada arranque y un cierre que se colgaba. Lo hizo **nitramvi (Pedro Martin)**, midiendo todo en la Claw a batería, con Claude como ayudante de código y sobre el trabajo de Lichii, Eden, yuzu y Sudachi.
 
-Con Lichii-arc, *Ocarina of Time* (Switch 2) pasa de 22–24 a **27,5 fps** en Kokiri, la carga baja de 90 s a **12 s**, el agua se ve bien y los shaders nuevos ya no congelan el juego. La regla: primero que se vea como en la consola o mejor, después cero tirones, y recién después velocidad.
+Hoy (build 188), *Ocarina of Time* (Switch 2) anda en Kokiri a **24–26 fps** a batería en modo IA, y a 18–20 fps enchufada en el mismo modo durante 10 minutos, por el límite de potencia. La primera vez que entrás a una zona todavía puede haber trabas de 2,5 a 5 segundos; después, el peor cuadro queda entre 0,2 y 0,8 s. El agua se ve bien, la carga bajó de 90 s a **12 s** y el juego cierra sin colgarse. La regla: primero que se vea como en la consola o mejor, después cero tirones, y recién después velocidad.
 
-Para usarlo: instalá Lichii oficial, poné `lichii-prueba.exe`, `PRUEBA.bat` y `PRUEBA-vars.bat` del release `prueba-claw` y `OoT-Lichii-Arc.bat` en la misma carpeta, y abrí `PRUEBA.bat` (se actualiza solo). El proyecto está en pausa desde el 15/12/2026; los issues siguen abiertos.
+Para usarlo: instalá Lichii oficial, poné `lichii-prueba.exe`, `PRUEBA.bat` y `PRUEBA-vars.bat` del release `prueba-claw` y `OoT-Lichii-Arc.bat` en la misma carpeta, y abrí `PRUEBA.bat` (se actualiza solo). El primer arranque prepara los shaders y tarda unos 45 minutos: hacelo enchufado.
