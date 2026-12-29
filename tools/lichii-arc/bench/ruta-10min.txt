@@ -3,11 +3,11 @@
 # Correr con -Hz 25.
 marca                       # 1: titulo
 toca A
-espera 4
+espera 10                   # con -Hz 25: 250 cuadros (el menu va a 60 fps, ~4 s)
 toca A
-espera 4
+espera 10
 toca A
-espera 11                   # carga de la partida
+espera 23                   # carga: ~575 cuadros calibrados el 28/12
 marca                       # 2: t=0 de juego
 espera 59.5                 # quieto hasta el primer ciclo (HeyListen: hasta los 140 s)
 marca                       # 3: ciclo 1
