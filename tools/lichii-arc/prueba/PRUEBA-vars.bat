@@ -15,6 +15,12 @@ REM      juego (paquetes de actores, modelos, NDSR) para sacar los shaders que f
 REM      kokiri, cofres, rocas, follaje). La primera vez rearma el precompilado (largo, una sola vez).
 REM      LICHII_WARM_FIND: el log dice si encontro los shaders de pixeles que hicieron esperar el 17/12.
 set "LICHII_WARM_FULL_SCAN=1"
+REM (29/12) TESELACION: el terreno del bosque Kokiri usa teselacion y el precompilado no la armaba
+REM      ("0 tessellated entries"): 9 pipelines nuevos = trabas de 1,4-2,4 s en la partida de Pedro.
+REM      WARM_TESS la suma al precompilado (rearma una vez, ~40 min enchufada); TESS_FALLBACK arma
+REM      rapido primero (sin optimizar) la que falte en juego, en vez de frenar el dibujo.
+set "LICHII_WARM_TESS=1"
+set "LICHII_TESS_FALLBACK=1"
 set "LICHII_WARM_FIND=e4a779f74ace2271,a95ed480059fc569,abd911d4a467f33c,52ac2b1807218d6c,7aa0c54394d3b7c1,744b67de4436acc6,82bb8d7e5e28a4fd,d75d6945fda246f6,a1b05ebe883af279,20e063201651aa66,6852c8a9b1a14240,871ddd944a3d15e7,8339fd7b02c3729e,a0103459d8f16b82,ac45be05a7d13047,504a4ec76f224bbd,971faabe40d996b7,1418a05ea5c50187"
 set "LICHII_DRAW_HISTORY_GUARD=1"
 set "LICHII_TC_THRASH_GUARD=1"
