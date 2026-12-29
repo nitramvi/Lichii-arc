@@ -25,7 +25,9 @@ param(
     [string]$TituloId = '0400486024DEC000',
     # Con -Slot slot_05 se copian solo ese slot, account.sav y option.sav (queda como unica partida).
     [string]$Slot = '',
-    [int]$TopeTempC = 90
+    [int]$TopeTempC = 90,
+    # Escala de la escena de OoT para el banco (vacio = la del preset; 0.95 = mismos pixeles que HeyListen 1728x1080)
+    [string]$EscalaOot = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -107,6 +109,7 @@ $shots = Join-Path $Lichii 'user\screenshots'
 $inicio = Get-Date
 $env:LICHII_DIAG = '1'
 $env:LICHII_TAS_AUTOSTART = "$EsperaInicio"
+if ($EscalaOot -ne '') { $env:BANCO_OOT_RENDER_SCALE = $EscalaOot } else { Remove-Item Env:BANCO_OOT_RENDER_SCALE -ErrorAction SilentlyContinue }
 $env:PRUEBA_JUEGO = $Juego
 $lanzador = Join-Path $Lichii 'PRUEBA-banco.bat'
 if (-not (Test-Path $lanzador)) { $lanzador = Join-Path $Lichii 'PRUEBA.bat' }

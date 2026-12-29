@@ -251,6 +251,9 @@ if /i "%LICHII_OOT_PRESET%"=="xess" set "LICHII_OOT_RENDER_SCALE=performance"
 if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_OOT_UPSCALER=fsr4"
 if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_OOT_RENDER_SCALE=ultra"
 if /i "%LICHII_OOT_PRESET%"=="ahorro" set "LICHII_OOT_UPSCALE_OUT=0.833"
+REM      Banco (29/12): BANCO_OOT_RENDER_SCALE=<0.5..1> pisa la escala de la escena (consola = 1440x810;
+REM      0.95 = ~1824x1026, los mismos pixeles que HeyListen a 1728x1080). Solo lo pone el guion del banco.
+if defined BANCO_OOT_RENDER_SCALE set "LICHII_OOT_RENDER_SCALE=%BANCO_OOT_RENDER_SCALE%"
 if /i "%LICHII_OOT_UPSCALER%"=="native" set "EDEN_NX2_DLSS_REPLACEMENT=native"
 if /i "%LICHII_OOT_UPSCALER%"=="fsr3" set "EDEN_NX2_DLSS_REPLACEMENT=fsr"
 if /i "%LICHII_OOT_UPSCALER%"=="xess" set "EDEN_NX2_DLSS_REPLACEMENT=xess"
