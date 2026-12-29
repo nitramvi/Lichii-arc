@@ -381,7 +381,7 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
         if (inst.branch.is_cbuf) {
             throw NotImplementedException("PRET with constant buffer offset");
         }
-        block->stack.Push(Token::PRET, BranchOffset(pc, inst));
+        block->stack.Push(stack_pool, Token::PRET, BranchOffset(pc, inst));
         return AnalysisState::Continue;
     case Opcode::LDL:
     case Opcode::STL:
