@@ -28,7 +28,7 @@ public:
     explicit EventObserver(Core::System& system, WindowSystem& window_system);
     ~EventObserver();
 
-    void TrackAppletProcess(const std::shared_ptr<Applet>& applet);
+    void TrackAppletProcess(std::shared_ptr<Applet> applet);
     void RequestUpdate();
 
 private:
@@ -39,7 +39,6 @@ private:
     void LoopProcess();
     void OnWakeupEvent();
     void OnProcessEvent(ProcessHolder* holder);
-    void DestroyAppletProcessHolderLocked(ProcessHolder* holder);
 
     // System reference and context.
     Core::System& m_system;

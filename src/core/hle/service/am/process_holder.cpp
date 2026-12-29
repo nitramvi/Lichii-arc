@@ -5,17 +5,23 @@
 
 #include <utility>
 
+#include "common/assert.h"
 #include "core/hle/kernel/k_process.h"
+#include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/process_holder.h"
+#include "core/hle/service/os/process.h"
 
 namespace Service::AM {
 
-ProcessHolder::ProcessHolder(Kernel::KernelCore& kernel, std::shared_ptr<Applet> applet,
-                             Kernel::KProcess* process)
-    : MultiWaitHolder(process), m_applet(std::move(applet)), m_process_handle(kernel, process) {}
+ProcessHolder::ProcessHolder(Kernel::KernelCore& kernel, std::shared_ptr<Applet> applet)
+    : MultiWaitHolder(applet->process->GetHandle()), m_kernel(kernel), m_applet(std::move(applet)),
+      m_process(m_applet->process->GetHandle()) {
+    // The applet still holds a reference, so the process is not being destroyed.
+    ASSERT(m_process->Open(m_kernel));
+}
 
 ProcessHolder::~ProcessHolder() {
-    this->UnlinkFromMultiWait();
+    m_process->Close(m_kernel);
 }
 
 } // namespace Service::AM

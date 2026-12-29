@@ -1513,7 +1513,7 @@ void TextureCache<P>::WriteBackBadOverlaps(ImageId new_image_id) {
     // memory without their data. The Duskbloods renders its characters' 64x64 detail maps through
     // other render targets at the same addresses and samples them through new images, which
     // showed the memory's fill pattern (purple enemies) or zeros (black outfits).
-    if (!WritebackSwitches::WritebackDefault()) {
+    if (!WritebackSwitches::JoinWritebackDefault()) {
         return;
     }
     const bool skip_resized =
@@ -2788,6 +2788,9 @@ void TextureCache<P>::TickFrame() {
     if (!trimmed && (out_of_memory || spill_collect || total_used_memory > minimum_memory)) {
         RunGarbageCollector(out_of_memory, spill_collect);
     }
+    if (alias_refusals_stale) {
+        LiftAliasRefusals();
+    }
     if (out_of_memory) {
         // Textures left out for lack of memory are made again on their next read, once a frame
         // while images keep failing.
@@ -3434,6 +3437,7 @@ bool TextureCache<P>::RescaleRenderTargets() {
                             render_target_clip.Update(clip.x.Value() + clip.width.Value());
     do {
         flags[Dirty::RenderTargets] = false;
+        look_at_targets_again = false;
 
         has_deleted_images = false;
         // Render target control is used on all render targets, so force look ups when this one is
@@ -3502,7 +3506,7 @@ bool TextureCache<P>::RescaleRenderTargets() {
                 if (can_rescale && image_id != CORRUPT_ID) {
                     Image& image = slot_images[image_id];
                     ScaleUp(image);
-                    can_rescale = !image.scale_refused;
+                    can_rescale = !image.RefusesScale();
                 }
             };
             if (rescaled) {
@@ -3596,7 +3600,7 @@ void TextureCache<P>::PrepareRenderTargets(bool is_clear, u32 clear_layers, u32 
     if (has_failed_render_target) [[unlikely]] {
         RetryFailedRenderTargets();
     }
-    if (!flags[Dirty::RenderTargets]) {
+    if (!RenderTargetsDirty()) {
         if (rt_active_mask == 0 && runtime.CutsAttachmentlessRenderArea()) {
             // What a pass without attachments needs changes with the scissors, without the
             // targets: its framebuffer grows to it (NextAttachmentlessSize).
@@ -3885,9 +3889,13 @@ ImageViewId TextureCache<P>::VisitImageViewPrepared(u32 index, bool compute, boo
                 BindImageViewTicSlot(table, index, pair->second, compute);
                 return NULL_IMAGE_VIEW_ID;
             }
-            PrepareImageView(pair->second, false, false);
-            BindImageViewTicSlot(table, index, pair->second, compute);
-            return pair->second;
+            // Bound first: preparing the image can rescale it, which retires this view, erases
+            // `pair` and evicts the slots bound to the view. Bound after that, the slot would keep
+            // sampling the copy at the old scale, which is no longer written.
+            const ImageViewId view_id = pair->second;
+            BindImageViewTicSlot(table, index, view_id, compute);
+            PrepareImageView(view_id, false, false);
+            return view_id;
         }
         BindImageViewTicSlot(table, index, NULL_IMAGE_VIEW_ID, compute);
         return NULL_IMAGE_VIEW_ID;
@@ -5153,7 +5161,8 @@ bool TextureCache<P>::HasAsyncFlushWork() const noexcept {
 
 template <class P>
 bool TextureCache<P>::RenderTargetsDirty() const noexcept {
-    return maxwell3d != nullptr && maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+    return look_at_targets_again ||
+           (maxwell3d != nullptr && maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]);
 }
 
 template <class P>
@@ -7008,7 +7017,7 @@ ImageId TextureCache<P>::FindImage(const ImageInfo& info, GPUVAddr gpu_addr,
 
 template <class P>
 bool TextureCache<P>::ImageCanRescale(ImageBase& image) {
-    if (!image.info.rescaleable || image.scale_refused ||
+    if (!image.info.rescaleable || image.RefusesScale() ||
         True(image.flags & ImageFlagBits::CompactLayers)) {
         return false;
     }
@@ -7363,16 +7372,13 @@ void TextureCache<P>::TickAsyncUnswizzle() {
 
 template <class P>
 bool TextureCache<P>::ScaleUp(Image& image) {
-    if (image.scale_refused) {
+    if (image.RefusesScale()) {
         return false;
     }
     const bool has_copy = image.HasScaled();
     const bool rescaled = image.ScaleUp();
-    if (image.scale_refused) {
-        // Images that reach this one through aliases may have cached that they can scale.
-        for (const auto [other_id, other] : slot_images) {
-            other->flags &= ~ImageFlagBits::IsRescalable;
-        }
+    if (image.scale_refused && !image.aliased_images.empty()) {
+        RefuseScaleOfAliases();
     }
     if (!has_copy && image.HasScaled()) {
         total_used_memory += GetScaledImageSizeBytes(image);
@@ -7382,6 +7388,63 @@ bool TextureCache<P>::ScaleUp(Image& image) {
     }
     InvalidateScale(image);
     return true;
+}
+
+template <class P>
+void TextureCache<P>::RefuseScaleOfAliases() noexcept {
+    if (SpreadScaleRefusals().any_scaled) {
+        // One may be a bound render target. Without newer contents in its aliases, nothing else
+        // would take it back to its own size.
+        LookAtTargetsAgain();
+    }
+}
+
+template <class P>
+void TextureCache<P>::LookAtTargetsAgain() noexcept {
+    VideoCommon::Nx2FastDraw::Break(VideoCommon::Nx2FastDraw::Reason::Invalidation);
+    look_at_targets_again = true;
+}
+
+template <class P>
+typename TextureCache<P>::MarkedRefusals TextureCache<P>::SpreadScaleRefusals() noexcept {
+    // Until a pass finds none left. It allocates nothing: memory may have just run out.
+    MarkedRefusals marked;
+    for (bool found = true; found;) {
+        found = false;
+        for (const auto [image_id, image] : slot_images) {
+            if (!image->RefusesScale()) {
+                continue;
+            }
+            for (const AliasedImage& alias : image->aliased_images) {
+                Image& other = slot_images[alias.id];
+                if (!other.RefusesScale()) {
+                    other.alias_scale_refused = true;
+                    ++marked.images;
+                    marked.any_scaled |= True(other.flags & ImageFlagBits::Rescaled);
+                    found = true;
+                }
+            }
+        }
+    }
+    return marked;
+}
+
+template <class P>
+void TextureCache<P>::LiftAliasRefusals() noexcept {
+    alias_refusals_stale = false;
+    size_t only_through_aliases = 0;
+    for (const auto [image_id, image] : slot_images) {
+        only_through_aliases += image->alias_scale_refused && !image->scale_refused ? 1 : 0;
+        image->alias_scale_refused = false;
+    }
+    // This only marks images that were marked until now: a refusal is passed on as soon as an image
+    // refuses or gets new aliases, so everything it reaches was marked already. If it marks fewer,
+    // the others can scale again. One may be a bound render target, which nothing else would take
+    // up. For those that still refuse, the targets were looked at when they were marked, or the
+    // next draw is about to.
+    if (SpreadScaleRefusals().images < only_through_aliases) {
+        LookAtTargetsAgain();
+    }
 }
 
 template <class P>
@@ -7567,7 +7630,7 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo& info, GPUVAddr gpu_addr, DA
         for (const auto& copy : join_copies_to_do) {
             Image& sibling = slot_images[copy.id];
             ScaleUp(sibling);
-            if (sibling.scale_refused) {
+            if (sibling.RefusesScale()) {
                 can_rescale = false;
                 break;
             }
@@ -7698,6 +7761,16 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo& info, GPUVAddr gpu_addr, DA
         join_alias_indices.emplace(aliased_id, alias_index);
         new_image.flags |= ImageFlagBits::Alias;
     }
+    const auto refused_aliases =
+        std::ranges::count_if(new_image_base.aliased_images, [this](const AliasedImage& alias) {
+            return slot_images[alias.id].RefusesScale();
+        });
+    if (refused_aliases != 0) {
+        new_image_base.alias_scale_refused = true;
+        if (std::cmp_less(refused_aliases, new_image_base.aliased_images.size())) {
+            RefuseScaleOfAliases();
+        }
+    }
     for (const ImageId aliased_id : join_bad_overlap_ids) {
         ImageBase& aliased = slot_images[aliased_id];
         aliased.overlapping_images.push_back(new_image_id);
@@ -7798,7 +7871,7 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo& info, GPUVAddr gpu_addr, DA
 
     if (can_rescale) {
         ScaleUp(new_image);
-        if (new_image.scale_refused) {
+        if (new_image.RefusesScale()) {
             can_rescale = false;
             for (const auto& copy : join_copies_to_do) {
                 ScaleDown(slot_images[copy.id]);
@@ -8734,6 +8807,11 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete) {
     ++image_structure_serial;
     const StutterTrace::SiteScope site{StutterTrace::Site::ImageDelete};
     ImageBase& image = slot_images[image_id];
+    // Whether others may be kept at their own size by its refusal, or by one it passed on: with a
+    // single alias it passed none on.
+    const bool lifts_refusals = image.scale_refused
+                                    ? !image.aliased_images.empty()
+                                    : image.alias_scale_refused && image.aliased_images.size() > 1;
     std::erase(refused_layer_images, image_id);
     ++images_deleted;
     ++churn.deleted;
@@ -8977,6 +9055,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete) {
         }
     }
     slot_images.erase(image_id);
+    alias_refusals_stale |= lifts_refusals;
 
     alloc_images.erase(alloc_image_it);
     if (alloc_images.empty()) {
@@ -9353,9 +9432,9 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id) {
     if (any_rescaled) {
         if (can_rescale) {
             ScaleUp(image);
-            can_rescale = !image.scale_refused;
+            can_rescale = !image.RefusesScale();
         } else {
-            ScaleDown(image);
+            alias_refused_scale |= ScaleDown(image) && image.RefusesScale();
         }
     }
     SetModificationTick(slot_images, image, most_recent_tick);
@@ -9386,7 +9465,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id) {
             continue;
         }
         ScaleUp(aliased_image);
-        if (aliased_image.scale_refused) {
+        if (aliased_image.RefusesScale()) {
             // A copy needs both images at one scale.
             can_rescale = false;
             alias_refused_scale |= ScaleDown(image);

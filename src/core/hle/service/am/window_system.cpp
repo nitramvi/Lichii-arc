@@ -283,7 +283,9 @@ void WindowSystem::OnHomeButtonPressed(ButtonPressDuration type) {
 void WindowSystem::PruneTerminatedAppletsLocked() {
     bool removed_applet = false;
     for (auto it = m_applets.begin(); it != m_applets.end(); /* ... */) {
-        const auto& [aruid, applet] = *it;
+        const u64 aruid = it->first;
+        // A reference of our own: erasing the last one would free the applet with its lock held.
+        const std::shared_ptr<Applet> applet = it->second;
 
         std::scoped_lock lk{applet->lock};
 
