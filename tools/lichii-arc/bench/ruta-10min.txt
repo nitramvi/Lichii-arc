@@ -1,0 +1,106 @@
+# 10 minutos seguidos igual a ram34 de HeyListen (slot_05, Kokiri): memoria y calor.
+# Ciclos de 30 s: 8 s adelante, 4 quieto, 2,5 adelante + camara izquierda, 3,5 quieto, 6 camara derecha, 6 quieto.
+# Correr con -Hz 25.
+marca                       # 1: titulo
+toca A
+espera 4
+toca A
+espera 4
+toca A
+espera 11                   # carga de la partida
+marca                       # 2: t=0 de juego
+espera 59.5                 # quieto hasta el primer ciclo (HeyListen: hasta los 140 s)
+marca                       # 3: ciclo 1
+mantener 7.5 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+marca                       # 4: ciclo 6
+mantener 7.5 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+marca                       # 5: ciclo 11
+mantener 7.5 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+mantener 8 - 0 32767
+espera 4
+mantener 2.5 - 0 32767 -32767 0
+espera 3.5
+mantener 6 - 0 0 32767 0
+espera 6
+marca                       # 6: fin (15 ciclos)

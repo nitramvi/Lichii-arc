@@ -1,0 +1,32 @@
+# Cambio de zona igual a zona35 de HeyListen (slot_00 de Pedro, Link en el tunel entre campo y Kokiri).
+# HeyListen: 6 empujes del stick izquierdo abajo de 5 s, a los 80, 97, 114, 131, 148 y 165 s de juego.
+# Correr con -Hz 25 (el TAS avanza por cuadro; a ~25 fps los segundos quedan cerca de los reales).
+marca                       # 1: titulo
+toca A
+espera 4
+toca A
+espera 4
+toca A
+espera 11                   # carga de la partida
+marca                       # 2: t=0 de juego
+espera 79.5
+marca                       # 3: empuje 1 (80 s)
+mantener 5 - 0 -32767
+espera 11.5
+marca                       # 4: empuje 2 (97 s)
+mantener 5 - 0 -32767
+espera 11.5
+marca                       # 5: empuje 3 (114 s)
+mantener 5 - 0 -32767
+espera 11.5
+marca                       # 6: empuje 4 (131 s)
+mantener 5 - 0 -32767
+espera 11.5
+marca                       # 7: empuje 5 (148 s)
+mantener 5 - 0 -32767
+espera 11.5
+marca                       # 8: empuje 6 (165 s)
+mantener 5 - 0 -32767
+espera 11.5
+espera 10
+marca                       # 9: fin
