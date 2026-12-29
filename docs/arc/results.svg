@@ -14,7 +14,7 @@
 <rect x="640" y="172" width="53" height="30" rx="6" fill="#00c7fd"/>
 <text x="703" y="193" fill="#e8eef7" font-size="18" font-weight="700">12 s</text>
 <text x="1180" y="114" fill="#9fb0c7" font-size="13" text-anchor="end">lower is better</text>
-<text x="40" y="264" fill="#e8eef7" font-size="19" font-weight="600">Longest shader freeze (Deku Tree scene)</text>
+<text x="40" y="264" fill="#e8eef7" font-size="19" font-weight="600">Longest wait on held draws (Deku Tree)</text>
 <rect x="40" y="280" width="400" height="30" rx="6" fill="#6b7a90"/>
 <text x="450" y="301" fill="#9fb0c7" font-size="18" font-weight="400">20.6 s</text>
 <rect x="40" y="322" width="6" height="30" rx="6" fill="#00c7fd"/>
