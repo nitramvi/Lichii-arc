@@ -66,6 +66,8 @@ If you have an Intel GPU and Lichii feels rough, this is for you.
 
 So it is playable, but it is not a locked 30 fps. MSI's strongest mode, plugged in, runs faster but goes past 90 °C on this handheld, so I don't recommend it.
 
+**Build 193 (30/12/2026), not tested on the Claw yet:** merges upstream up to #4275 and turns on tessellation in the shader warm-up (`LICHII_WARM_TESS=1`) plus a fast first build for any tessellated pipeline still missing (`LICHII_TESS_FALLBACK=1`). The first-visit freezes of 1.4–2.4 s in Kokiri Forest came from its tessellated terrain, which the warm-up skipped; this build should remove them, but the numbers above are still from build 188. The warm-up runs again once (about 40 minutes, plugged in).
+
 ### Before and after (builds 162–177)
 
 These are earlier sessions, on battery with Windows on "best performance", so don't compare them directly with the table above.
