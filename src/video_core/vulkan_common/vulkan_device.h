@@ -418,10 +418,6 @@ public:
         return extensions.draw_indirect_count;
     }
 
-    bool IsExtGraphicsPipelineLibrarySupported() const {
-        return extensions.graphics_pipeline_library;
-    }
-
     const VkPhysicalDeviceMeshShaderPropertiesEXT& MeshShaderProperties() const {
         return properties.mesh_shader;
     }

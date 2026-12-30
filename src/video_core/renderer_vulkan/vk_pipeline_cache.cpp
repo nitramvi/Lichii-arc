@@ -1865,7 +1865,7 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline(bool key_unchanged) {
     if (maxwell3d->GetNativeMacroEngine().native_turing) {
         native_state.Refresh(*maxwell3d, dynamic_features);
         graphics_key.state = native_state;
-        const VideoCommon::ShaderInfo* const vertex{shader_infos[1]};
+        const VideoCommon::ShaderInfo* const vertex{shader_infos[1].get()};
         u32 mask = ~0U;
         if (mesh_draw) {
             mask = 0;
@@ -2094,7 +2094,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(u64& native_key) {
         precompiled_failed.fetch_add(1, std::memory_order_relaxed);
         retired_compute_pipelines.emplace_back(scheduler.CurrentTick(),
                                                std::move(entry->pipeline));
-        *entry = CreateComputePipeline(key, shader);
+        *entry = CreateComputePipeline(key, shader.get());
     } else if (!entry->pipeline && entry->refused_bound_buffer &&
                VideoCommon::RetryComputeHandleBankRefusal(*entry->refused_bound_buffer,
                                                           kepler_compute->regs.tex_cb_index,
@@ -2142,7 +2142,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(u64& native_key) {
             is_new ? VideoCommon::StutterTrace::Lookup::ComputeNew
                    : VideoCommon::StutterTrace::Lookup::ComputePrebuilt);
     }
-    MaybeDumpCompute(key, shader);
+    MaybeDumpCompute(key, shader.get());
     ComputePipeline* const result =
         entry->Get(kepler_compute->IsNativeMode(),
                    kepler_compute->regs.code_loc.Address() + qmd.program_start, key);
@@ -2196,7 +2196,7 @@ ComputePipeline* PipelineCache::UnlentComputePipeline(u64& native_key) {
     if (VideoCommon::StutterTrace::Enabled() && !std::exchange(entry.used, true)) {
         VideoCommon::StutterTrace::CountLookup(VideoCommon::StutterTrace::Lookup::ComputePrebuilt);
     }
-    MaybeDumpCompute(key, shader);
+    MaybeDumpCompute(key, shader.get());
     ComputePipeline* const result = entry.pipeline.get();
     if (result != nullptr) {
         used_compute_this_session.insert(key.Hash());
