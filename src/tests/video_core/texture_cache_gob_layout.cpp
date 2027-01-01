@@ -807,12 +807,6 @@ struct TextureCacheTestAccess {
         cache.PrepareImage(id, true, false);
     }
     template <class C>
-    static void PrepareRenderTargetWrite(C& cache, ImageId id) {
-        cache.drawing_render_targets = true;
-        cache.PrepareImage(id, true, false);
-        cache.drawing_render_targets = false;
-    }
-    template <class C>
     static void ScheduleDecode(C& cache, ImageId id, size_t bytes) {
         cache.slot_images[id].flags |= ImageFlagBits::IsDecoding;
         cache.slot_images[id].flags &= ~ImageFlagBits::CpuModified;
