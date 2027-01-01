@@ -788,6 +788,14 @@ jobs:
           # Asset names drop the commit sha: the release tag already identifies the build, and
           # stable names let the notes table link to them.
           strip_sha() { sed "s/-${GITHUB_SHA}//" <<< "$1"; }
+          # With a single matching artifact, download-artifact puts its files straight into
+          # artifacts/ instead of a folder named after it: each subfolder (fonts, plugins, ...)
+          # was then zipped as if it were a build and lichii.exe never reached the release.
+          if [[ -e artifacts/lichii.exe ]]; then
+            single="artifacts/lichii-windows-x86_64-pgo-${GITHUB_SHA}"
+            mkdir "$single"
+            find artifacts -mindepth 1 -maxdepth 1 ! -path "$single" -exec mv {} "$single"/ \;
+          fi
           for artifact in artifacts/*/; do
             name=$(basename "$artifact")
             if compgen -G "$artifact*.AppImage" > /dev/null; then
