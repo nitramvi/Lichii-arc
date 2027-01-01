@@ -222,6 +222,7 @@ add_executable(tests
     core/multi_wait_bounds.cpp
     core/lm_log_reader.cpp
     core/placeholder_cache_write.cpp
+    core/registered_cache_install.cpp
     core/vfs_file_flush.cpp
     core/parcel_bounds.cpp
     core/kip_ini.cpp
@@ -394,6 +395,7 @@ add_executable(tests
     video_core/vk_framebuffer_clear.cpp
     video_core/vk_alpha_coverage_state.cpp
     video_core/window_filters.cpp
+    video_core/window_adapt_fallback.cpp
     video_core/vk_depth_reinterpret.cpp
     video_core/line_rasterization.cpp
     video_core/vk_upload_staging_memory.cpp
@@ -667,7 +669,9 @@ if (TARGET dynarmic::dynarmic)
         core/jit_codegen_options.cpp
         core/jit_recip_estimate.cpp
         core/jit_vector_fp_arith.cpp
+        core/jit_fcma_half.cpp
         core/jit_fp_memory.cpp
+        core/jit_long_block.cpp
         core/jit_fp_to_fixed.cpp
         core/jit_ordered_loads.cpp core/jit_round_int.cpp core/jit_scalar_ops.cpp
         core/jit_vector_round_int16.cpp
@@ -935,6 +939,7 @@ add_executable(shader_translation_tests
     ../video_core/stage_cache.cpp)
 target_sources(shader_translation_tests PRIVATE video_core/unreachable_software_hmma.cpp)
 target_sources(shader_translation_tests PRIVATE video_core/unreached_code.cpp)
+target_sources(shader_translation_tests PRIVATE video_core/ssa_fixed_variables.cpp)
 target_link_libraries(shader_translation_tests PRIVATE common shader_recompiler
     Catch2::Catch2WithMain Threads::Threads)
 target_sources(shader_translation_tests PRIVATE video_core/storage_image_sampled_type.cpp)

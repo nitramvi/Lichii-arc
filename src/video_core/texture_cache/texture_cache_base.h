@@ -710,6 +710,10 @@ public:
     /// Mark `[gpu_addr, gpu_addr + size)` as holding native-order bytes after a software DMA write.
     void MarkNativeOrderAt(GPUVAddr gpu_addr, size_t size);
 
+    /// Whether the running program uses hinted Maxwell GOB layout tracking (safe to call on any
+    /// thread without lending to GPURender).
+    [[nodiscard]] static bool UsesHintedMaxwellGobForCurrentProgram();
+
     [[nodiscard]] bool IsRescaling() const noexcept;
 
     [[nodiscard]] bool IsRescaling(const ImageViewBase& image_view) const noexcept;
@@ -984,6 +988,15 @@ private:
     /// Delete image from the cache
     void DeleteImage(ImageId image, bool immediate_delete = false);
 
+    /// Erases the views of an image and everything that refers to them
+    void EraseImageViews(ImageBase& image, bool immediate_delete);
+
+    /// Remembers an image whose host image was placed in host memory (device heap over budget)
+    void NoteHostPlacement(ImageId image_id);
+
+    /// Moves those the frame used to device memory, once it has room
+    void MoveHostPlacedImages();
+
     /// Remove image views references from the cache
     void RemoveImageViewReferences(std::span<const ImageViewId> removed_views);
     [[nodiscard]] bool HasFullNativeProvenance(GPUVAddr gpu_addr, size_t size);
@@ -1070,7 +1083,7 @@ private:
 
     bool ImageCanRescale(ImageBase& image);
     void InvalidateScale(Image& image);
-    bool ScaleUp(Image& image);
+    bool ScaleUp(ImageId image_id);
     bool ScaleDown(Image& image);
     /// Refuses the scale of every image that reaches a refused one through aliases. One that is
     /// scaled already would otherwise keep taking its aliases back up.
@@ -1094,6 +1107,9 @@ private:
     u64 ImageMemoryBytes(const Image& image) const;
     /// The image's allocation size where the runtime reports one, else ImageMemoryBytes.
     u64 ImageAllocationBytes(const Image& image) const;
+
+    template <typename Func>
+    void ForEachTracedImage(Func&& func);
 
     void QueueAsyncDecode(Image& image, ImageId image_id);
     void ScheduleAsyncDecode(AsyncDecodeContext* decode, size_t out_size,
@@ -1262,6 +1278,10 @@ private:
     std::deque<AsyncOverlapDownload> async_overlap_downloads;
     /// Images with refused_layers.
     std::vector<ImageId> refused_layer_images;
+    /// Images placed in host memory (NoteHostPlacement).
+    std::vector<ImageId> host_placed_images;
+    /// Frame tick before which MoveHostPlacedImages backs off after a device-local allocation miss.
+    u64 host_move_retry_tick{};
     /// The GPU memory of an address space the cache has seen, or null.
     [[nodiscard]] std::shared_ptr<Tegra::MemoryManager> AddressSpaceMemory(size_t as_id);
     void FinishAsyncOverlapDownloads(bool wait_all);

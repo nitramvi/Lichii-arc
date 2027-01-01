@@ -68,6 +68,8 @@ So it is playable, but it is not a locked 30 fps. MSI's strongest mode, plugged 
 
 **Build 193 (30/12/2026), not tested on the Claw yet:** merges upstream up to #4275 and turns on tessellation in the shader warm-up (`LICHII_WARM_TESS=1`) plus a fast first build for any tessellated pipeline still missing (`LICHII_TESS_FALLBACK=1`). The first-visit freezes of 1.4–2.4 s in Kokiri Forest came from its tessellated terrain, which the warm-up skipped; this build should remove them, but the numbers above are still from build 188. The warm-up runs again once (about 40 minutes, plugged in).
 
+**Next build (1/1/2027), not tested on the Claw yet:** merges upstream up to #4440, including its GPU split and buffer cache speedups (#4407, reported as +20–27 % in Ocarina of Time on an NVIDIA L4) and the CPU work in #4435. Upstream's cold-shader change (#4396) is left out: it skips draws while a shader builds, which is the one-frame flash this fork avoids, and it clashes with the fork's pipeline library warm-up.
+
 ### Before and after (builds 162–177)
 
 These are earlier sessions, on battery with Windows on "best performance", so don't compare them directly with the table above.
@@ -163,7 +165,7 @@ Every push to the `prueba` branch that touches the source builds the Windows PGO
 
 ## Credits
 
-- **[Lichii](https://github.com/zortos293/eglantine)** by zortos293 and contributors (the repository was renamed from `zortos293/Lichii` to `zortos293/eglantine`): the emulator this fork is based on and merges from regularly (last merge: 29/12/2026, up to #4275).
+- **[Lichii](https://github.com/zortos293/eglantine)** by zortos293 and contributors (the repository was renamed from `zortos293/Lichii` to `zortos293/eglantine`): the emulator this fork is based on and merges from regularly (last merge: 1/1/2027, up to #4440, without #4396).
 - **Eden, yuzu and Sudachi** developers, on whose work Lichii is built.
 - Forks and projects that changes were ported from (each port names its source commit in the notes):
   - [Eglantine](https://github.com/Eglantine-Community/Eglantine) (Eglantine Community): mask fold and other fixes.
